@@ -50,6 +50,9 @@ static const uint32_t TOAST_MS = 650;
 static const uint32_t UPLOAD_AUTO_EXIT_MS = 15UL * 60UL * 1000UL;
 static const uint32_t BAT_CACHE_MS = 120000;
 
+static const int TIMER_MAX_MIN = 120;
+static const uint32_t TIMER_LED_MS = 20000;
+
 static const int FULL_REFRESH_EVERY_N_PAGES = 100;
 static const int MENU_FULL_REFRESH_EVERY = 60;
 
@@ -86,7 +89,8 @@ enum Mode {
   MODE_BM_BOOK_SELECT,
   MODE_BM_LIST,
   MODE_BM_PREVIEW,
-  MODE_CHAPTERS
+  MODE_CHAPTERS,
+  MODE_TIMER
 };
 
 enum ReaderLongPressAction {
@@ -100,6 +104,7 @@ enum LibraryEntryType {
   LIB_ENTRY_BOOK,
   LIB_ENTRY_BOOKMARKS,
   LIB_ENTRY_LIST,
+  LIB_ENTRY_TIMER,
   LIB_ENTRY_SETTINGS,
   LIB_ENTRY_ABOUT,
   LIB_ENTRY_UPLOAD
@@ -197,6 +202,23 @@ struct ListState {
 
 struct SettingsUiState {
   int selectedIndex = 0;
+};
+
+enum TimerPhase {
+  TIMER_SET,
+  TIMER_RUNNING,
+  TIMER_PAUSED,
+  TIMER_DONE
+};
+
+struct TimerState {
+  TimerPhase phase = TIMER_SET;
+  int setMinutes = 10;
+  uint32_t totalMs = 0;
+  uint32_t endMs = 0;         // valid while running
+  uint32_t remainingMs = 0;   // valid while paused
+  uint32_t shownStep = 0;     // display step of the last drawn frame
+  uint32_t doneMs = 0;
 };
 
 struct UploadState {
@@ -326,6 +348,7 @@ ChapterState g_chapters;
 ToastState g_toast;
 ListState g_list;
 SettingsUiState g_settingsUi;
+TimerState g_timer;
 UploadState g_upload;
 SerialUploadState g_serUp;
 BatteryState g_battery;
@@ -359,11 +382,15 @@ public:
 
   void drawPixel(int16_t x, int16_t y, uint16_t color) override {
     if (x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H) return;
+    if (x < invertLeftOf) color = !color;
     uint16_t c = color ? BLACK : WHITE;
     int16_t xx = (SCREEN_W - 1) - x;
     int16_t yy = (SCREEN_H - 1) - y;
     disp.drawPixel(xx, yy, c);
   }
+
+  // Pixels left of this column are drawn inverted (timer: white on black).
+  int16_t invertLeftOf = 0;
 
 private:
   EInkDisplay_WirelessPaperV1_2& disp;
@@ -421,6 +448,10 @@ static void drawLibrary();
 static void drawAbout();
 static void drawListScreen();
 static void drawSettings();
+static void enterTimer();
+static void leaveTimer();
+static void drawTimer(bool fullRefresh = false);
+static void handleModeTimer();
 static void handleModeSettings();
 static void drawBookmarksBookSelect();
 static void drawBookmarksList();
@@ -537,6 +568,7 @@ static void loadSettings() {
   g_settings.sleepSecs = (uint32_t)prefs.getInt("cfg_sleep", 120);
   if (g_settings.sleepSecs < 10) g_settings.sleepSecs = 10;
   if (g_settings.sleepSecs > 3600) g_settings.sleepSecs = 3600;
+  g_timer.setMinutes = constrain((int)prefs.getInt("cfg_timer", 10), 1, TIMER_MAX_MIN);
 
   g_settings.lineGap = prefs.getInt("cfg_lgap", 0);
   if (g_settings.lineGap < 0) g_settings.lineGap = 0;
@@ -1333,6 +1365,7 @@ static String libraryEntryLabel(int idx) {
     case LIB_ENTRY_BOOK:      return bookLeafLabel(g_library.entryRefs[idx]);
     case LIB_ENTRY_BOOKMARKS: return "Bookmarks";
     case LIB_ENTRY_LIST:      return "List";
+    case LIB_ENTRY_TIMER:     return "Timer";
     case LIB_ENTRY_SETTINGS:  return "Settings";
     case LIB_ENTRY_ABOUT:     return "Device";
     case LIB_ENTRY_UPLOAD:    return "Upload";
@@ -1389,6 +1422,12 @@ static void buildLibraryEntries() {
 
     if (listHasVisibleItems() && g_library.entryCount < MAX_LIBRARY_ENTRIES) {
       g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_LIST;
+      g_library.entryRefs[g_library.entryCount] = -1;
+      g_library.entryDepths[g_library.entryCount] = 0;
+      g_library.entryCount++;
+    }
+    if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
+      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_TIMER;
       g_library.entryRefs[g_library.entryCount] = -1;
       g_library.entryDepths[g_library.entryCount] = 0;
       g_library.entryCount++;
@@ -2859,6 +2898,7 @@ static void drawLibrary() {
     String label = libraryEntryLabel(idx);
     bool isSystem = (g_library.entryTypes[idx] == LIB_ENTRY_BOOKMARKS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_LIST ||
+                     g_library.entryTypes[idx] == LIB_ENTRY_TIMER ||
                      g_library.entryTypes[idx] == LIB_ENTRY_SETTINGS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_ABOUT ||
                      g_library.entryTypes[idx] == LIB_ENTRY_UPLOAD);
@@ -4366,6 +4406,7 @@ static void restoreScreenAfterUpload() {
   if (g_serUp.screenShown) {
     g_serUp.screenShown = false;
     if (mode == MODE_READER) renderCurrentPage();
+    else if (mode == MODE_TIMER) drawTimer(true);
     else drawLibrary();
   }
 }
@@ -4856,7 +4897,7 @@ static void pollSerialUpload() {
         Serial.flush();
         markUserActivity();
 
-        mode = MODE_LIBRARY;
+        if (mode != MODE_TIMER) mode = MODE_LIBRARY;   // a timer keeps running
         g_serUp.uploadDoneMs = millis();
         drawUploadDone(g_serUp.finalName);
       } else {
@@ -4976,6 +5017,15 @@ static void goToSleep() {
 
   bool wasReading = (mode == MODE_READER || mode == MODE_BM_PREVIEW) && g_reader.currentBookPath.length() > 0;
   syncWakeState(wasReading);
+  if (mode == MODE_TIMER) {
+    digitalWrite(LED_BUILTIN, LOW);
+    if (g_timer.phase == TIMER_PAUSED) {
+      // Deep sleep loses RAM: keep the paused timer for the next wake-up.
+      prefs.putUInt("timer_rem", g_timer.remainingMs);
+      prefs.putUInt("timer_total", g_timer.totalMs);
+      prefs.putInt("wake_mode", 2);
+    }
+  }
   safeCloseCurrentBook();
 
   drawSleepScreen();
@@ -5056,7 +5106,21 @@ void setup() {
   markUserActivity();
 
   bool restored = false;
-  if (prefs.getInt("wake_mode", 0) == 1) {
+  if (prefs.getInt("wake_mode", 0) == 2) {
+    uint32_t rem = prefs.getUInt("timer_rem", 0);
+    uint32_t total = prefs.getUInt("timer_total", 0);
+    prefs.putInt("wake_mode", 0);
+    if (rem > 0 && rem <= total && total <= TIMER_MAX_MIN * 60000UL) {
+      g_timer.phase = TIMER_PAUSED;
+      g_timer.remainingMs = rem;
+      g_timer.totalMs = total;
+      mode = MODE_TIMER;
+      drawTimer(true);
+      resetInputFrontend();
+      restored = true;
+    }
+  }
+  if (!restored && prefs.getInt("wake_mode", 0) == 1) {
     String wp = prefs.getString("wake_path", "");
     if (wp.length() > 0) {
       for (int i = 0; i < g_library.bookCount; i++) {
@@ -5327,6 +5391,11 @@ static void handleModeLibrary() {
     return;
   }
 
+  if (entryType == LIB_ENTRY_TIMER) {
+    enterTimer();
+    return;
+  }
+
   if (entryType == LIB_ENTRY_SETTINGS) {
     g_settingsUi.selectedIndex = 0;
     mode = MODE_SETTINGS;
@@ -5335,6 +5404,179 @@ static void handleModeLibrary() {
   }
 
   startUploadMode();
+}
+
+// ============================================================================
+//  Timer
+//  - set:     short = next preset, long = +1 min, double = start
+//  - running: short/double = pause,  long = stop
+//  - paused:  short/double = resume, long = stop
+//  - done:    any click = back to set
+//  - triple click ends the timer and goes home (handled in loop())
+// ============================================================================
+static uint32_t timerRemainingMs() {
+  if (g_timer.phase == TIMER_PAUSED) return g_timer.remainingMs;
+  if (g_timer.phase != TIMER_RUNNING) return 0;
+  int32_t left = (int32_t)(g_timer.endMs - millis());
+  return left > 0 ? (uint32_t)left : 0;
+}
+
+// The e-paper is only refreshed when this value changes: every 30 s, below
+// 10 min every 10 s, in the last minute every 5 s, in the last 10 s every second.
+static uint32_t timerDisplayStep(uint32_t remMs) {
+  uint32_t secs = (remMs + 999) / 1000;
+  uint32_t step = secs > 600 ? 30 : secs > 60 ? 10 : secs > 10 ? 5 : 1;
+  return ((secs + step - 1) / step) * step;
+}
+
+static void drawTimerCentered(const uint8_t* font, const char* text, int baseline) {
+  u8g2.setFont(font);
+  u8g2.setCursor((SCREEN_W - u8g2.getUTF8Width(text)) / 2, baseline);
+  u8g2.print(text);
+}
+
+static void drawTimer(bool fullRefresh) {
+  uint32_t rem = timerRemainingMs();
+  g_timer.shownStep = timerDisplayStep(rem);
+
+  // Clean up ghosting now and then, but never during the final countdown.
+  bool finalCountdown = (g_timer.phase == TIMER_RUNNING && rem <= 60000UL);
+  if (menuDrawsSinceFull >= MENU_FULL_REFRESH_EVERY && !finalCountdown) fullRefresh = true;
+  if (fullRefresh) {
+    display.fastmodeOff();
+    menuDrawsSinceFull = 0;
+  } else {
+    display.fastmodeOn();
+    menuDrawsSinceFull++;
+  }
+  beginPageCanvas();
+
+  char timeText[12];
+  const char* status = nullptr;
+  const char* legend = "";
+  int fillW = 0;
+
+  if (g_timer.phase == TIMER_SET) {
+    drawSectionHeader("Timer", true);
+    snprintf(timeText, sizeof(timeText), "%d:00", g_timer.setMinutes);
+    legend = "1x: \xC3\xA4ndern   2x: Start   halten: +1 min";
+  } else {
+    uint32_t secs = (rem + 999) / 1000;
+    snprintf(timeText, sizeof(timeText), "%u:%02u", (unsigned)(secs / 60), (unsigned)(secs % 60));
+    fillW = SCREEN_W;
+    if (g_timer.totalMs > 0) {
+      fillW = (int)((uint64_t)(g_timer.totalMs - rem) * SCREEN_W / g_timer.totalMs);
+    }
+    if (g_timer.phase == TIMER_RUNNING) {
+      legend = "1x: Pause   halten: Stopp";
+    } else if (g_timer.phase == TIMER_PAUSED) {
+      status = "Pause";
+      legend = "1x: weiter   halten: Stopp";
+    } else {
+      status = "Zeit abgelaufen!";
+      legend = "1x: neuer Timer   3x: Home";
+    }
+  }
+
+  // Elapsed share is black; text on top of it flips to white.
+  if (fillW > 0) gfx.fillRect(0, 0, fillW, SCREEN_H, 1);
+  gfx.invertLeftOf = fillW;
+  if (status) drawTimerCentered(BOLD_FONT, status, 14);
+  drawTimerCentered(u8g2_font_logisoso58_tf, timeText, 90);
+  drawTimerCentered(u8g2_font_5x7_tf, legend, SCREEN_H - 4);
+  gfx.invertLeftOf = 0;
+
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+static void enterTimer() {
+  mode = MODE_TIMER;
+  g_timer.phase = TIMER_SET;
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
+  drawTimer();
+}
+
+static void leaveTimer() {
+  digitalWrite(LED_BUILTIN, LOW);
+  if (g_timer.phase != TIMER_SET) menuDrawsSinceFull = MENU_FULL_REFRESH_EVERY;
+  g_timer.phase = TIMER_SET;
+}
+
+static void stopTimer() {
+  leaveTimer();
+  drawTimer(true);
+}
+
+static void runTimer(uint32_t ms) {
+  g_timer.endMs = millis() + ms;
+  g_timer.phase = TIMER_RUNNING;
+  drawTimer();
+}
+
+static void handleModeTimer() {
+  static const uint8_t presets[] = {1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120};
+  bool toggle = btns.shortClick || btns.doubleClick;
+
+  switch (g_timer.phase) {
+    case TIMER_SET:
+      if (btns.shortClick) {
+        int next = presets[0];
+        for (uint8_t p : presets) {
+          if (p > g_timer.setMinutes) { next = p; break; }
+        }
+        g_timer.setMinutes = next;
+        drawTimer();
+      } else if (btns.longClick) {
+        g_timer.setMinutes = g_timer.setMinutes >= TIMER_MAX_MIN ? 1 : g_timer.setMinutes + 1;
+        drawTimer();
+      } else if (btns.doubleClick) {
+        prefs.putInt("cfg_timer", g_timer.setMinutes);
+        g_timer.totalMs = (uint32_t)g_timer.setMinutes * 60000UL;
+        runTimer(g_timer.totalMs);
+      }
+      break;
+
+    case TIMER_RUNNING: {
+      uint32_t rem = timerRemainingMs();
+      if (rem == 0) {
+        g_timer.phase = TIMER_DONE;
+        g_timer.doneMs = millis();
+        markUserActivity();   // restart the sleep countdown
+        pinMode(LED_BUILTIN, OUTPUT);
+        digitalWrite(LED_BUILTIN, HIGH);
+        drawTimer(true);
+      } else if (btns.longClick) {
+        stopTimer();
+      } else if (toggle) {
+        g_timer.remainingMs = rem;
+        g_timer.phase = TIMER_PAUSED;
+        drawTimer();
+      } else if (timerDisplayStep(rem) != g_timer.shownStep) {
+        drawTimer();
+      } else {
+        delay(10);   // idle instead of busy-looping while awake
+      }
+      break;
+    }
+
+    case TIMER_PAUSED:
+      if (btns.longClick) stopTimer();
+      else if (toggle) runTimer(g_timer.remainingMs);
+      break;
+
+    case TIMER_DONE: {
+      if (btns.anyClick()) {
+        stopTimer();
+        break;
+      }
+      // Silent alarm: blink the on-board LED for a while.
+      uint32_t t = millis() - g_timer.doneMs;
+      digitalWrite(LED_BUILTIN, (t < TIMER_LED_MS && (t / 250) % 2 == 0) ? HIGH : LOW);
+      break;
+    }
+  }
 }
 
 static void handleModeList() {
@@ -5468,7 +5710,8 @@ void loop() {
   if (g_serUp.uploadDoneMs != 0 &&
       (uint32_t)(millis() - g_serUp.uploadDoneMs) >= 1500UL) {
     g_serUp.uploadDoneMs = 0;
-    drawLibrary();
+    if (mode == MODE_TIMER) drawTimer(true);
+    else drawLibrary();
   }
 
   if (g_isrDropCount > BTN_QUEUE_RECOVER_THRESHOLD) {
@@ -5481,7 +5724,9 @@ void loop() {
 
   if (btns.anyClick()) markUserActivity();
 
-  if (ENABLE_DEEP_SLEEP && mode != MODE_UPLOAD && !serialUploadActive()) {
+  // A running timer keeps the device awake; pausing/stopping re-enables sleep.
+  bool timerRunning = (mode == MODE_TIMER && g_timer.phase == TIMER_RUNNING);
+  if (ENABLE_DEEP_SLEEP && mode != MODE_UPLOAD && !timerRunning && !serialUploadActive()) {
     if ((uint32_t)(millis() - lastUserActionMs) > sleepAfterMs()) {
       goToSleep();
       return;
@@ -5498,6 +5743,7 @@ void loop() {
     if (mode == MODE_READER || mode == MODE_CHAPTERS) {
       enterBooksList(g_reader.currentBookPath);
     } else {
+      if (mode == MODE_TIMER) leaveTimer();
       enterLibraryRoot(true);
     }
     resetInputFrontend();
@@ -5515,6 +5761,7 @@ void loop() {
     case MODE_LIBRARY:        handleModeLibrary(); break;
     case MODE_READER:         handleModeReader(); break;
     case MODE_CHAPTERS:       handleModeChapters(); break;
+    case MODE_TIMER:          handleModeTimer(); break;
   }
 
   // Animate a too-long selected library title as a scrolling marquee.

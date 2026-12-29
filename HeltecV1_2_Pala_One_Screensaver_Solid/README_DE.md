@@ -98,9 +98,20 @@ Hat ein Buch keine erkannten Überschriften, zeigt die Kapitelansicht „No chap
 | Lesemodus | nächste Seite | vorherige Seite | Seite als Zitat speichern | → Bücherliste (aktuelles Buch markiert) |
 | Bücherliste | nächster Eintrag | Buch öffnen | Buch löschen (mit Rückfrage) | → Startseite |
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
+| Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Startseite |
+| Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Startseite |
 | Rückfrage-Dialog | Option wechseln | markierte Option wählen | abbrechen | abbrechen |
 
 Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig gelesene Buch gelöscht werden soll („Behalten“ ist vorausgewählt). Ohne Eingabe bricht der Dialog nach 30 s ab. Löschanfragen vom PC (`pala_upload.py del`, Sync) werden ohne Rückfrage sofort ausgeführt.
+
+### Timer
+
+Startseite → **Timer**. Dauer wählen (1–120 Min., die zuletzt benutzte ist vorausgewählt) und mit Doppelklick starten.
+Während der Timer läuft, wird die Restzeit angezeigt und der Bildschirm füllt sich von links nach rechts schwarz.
+Um das E-Paper zu schonen, aktualisiert die Anzeige in Schritten: alle 30 s, unter 10 Min. alle 10 s, in der letzten Minute alle 5 s, in den letzten 10 s jede Sekunde.
+Nach Ablauf ist der Bildschirm komplett schwarz und die LED auf der Platine blinkt 20 s lang (einen Summer gibt es nicht).
+
+Der Deep Sleep ist nur bei laufendem Timer abgeschaltet. Bei Pause, Stopp oder nach Ablauf gilt wieder der normale Sleep-Timeout; ein pausierter Timer übersteht den Deep Sleep und erscheint nach dem Aufwecken wieder. Verlassen per Triple-Klick beendet den Timer.
 
 ## Bauen & Flashen
 
