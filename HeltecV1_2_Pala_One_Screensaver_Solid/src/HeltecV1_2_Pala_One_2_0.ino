@@ -111,6 +111,7 @@ enum LibraryEntryType {
   LIB_ENTRY_BOOK,
   LIB_ENTRY_BOOKMARKS,
   LIB_ENTRY_LIST,
+  LIB_ENTRY_APPS,
   LIB_ENTRY_STATS,
   LIB_ENTRY_TIMER,
   LIB_ENTRY_DICE,
@@ -151,6 +152,7 @@ struct LibraryState {
   int selectedItem = 0;
   String currentFolder;
   bool booksFolderMode = false;
+  bool appsMode = false;
 
   LibraryEntryType entryTypes[MAX_LIBRARY_ENTRIES];
   int entryRefs[MAX_LIBRARY_ENTRIES];
@@ -492,6 +494,7 @@ static void drawSettings();
 static void enterTimer();
 static void leaveTimer();
 static void drawTimer(bool fullRefresh = false);
+static void enterAppsList(LibraryEntryType app);
 static void handleModeTimer();
 static void statsPageShown(uint32_t offset);
 static void statsPageRead(uint32_t endOffset);
@@ -815,6 +818,7 @@ static void resetUiEphemeralState() {
 static void resetNavigationState() {
   g_library.currentFolder = "";
   g_library.booksFolderMode = false;
+  g_library.appsMode = false;
   g_library.selectedItem = 0;
   g_bookmarkUi.bookIndex = 0;
   g_bookmarkUi.selectedIndex = 0;
@@ -1424,6 +1428,7 @@ static String libraryEntryLabel(int idx) {
     case LIB_ENTRY_BOOK:      return bookLeafLabel(g_library.entryRefs[idx]);
     case LIB_ENTRY_BOOKMARKS: return "Bookmarks";
     case LIB_ENTRY_LIST:      return "List";
+    case LIB_ENTRY_APPS:      return "Apps";
     case LIB_ENTRY_STATS:     return "Statistik";
     case LIB_ENTRY_TIMER:     return "Timer";
     case LIB_ENTRY_DICE:      return "W\xC3\xBCrfel";
@@ -1441,6 +1446,14 @@ static void buildLibraryEntries() {
     for (int i = 0; i < g_library.bookCount && g_library.entryCount < MAX_LIBRARY_ENTRIES; i++) {
       g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_BOOK;
       g_library.entryRefs[g_library.entryCount] = i;
+      g_library.entryDepths[g_library.entryCount] = 0;
+      g_library.entryCount++;
+    }
+  } else if (g_library.appsMode) {
+    static const LibraryEntryType apps[] = {LIB_ENTRY_STATS, LIB_ENTRY_TIMER, LIB_ENTRY_DICE};
+    for (LibraryEntryType app : apps) {
+      g_library.entryTypes[g_library.entryCount] = app;
+      g_library.entryRefs[g_library.entryCount] = -1;
       g_library.entryDepths[g_library.entryCount] = 0;
       g_library.entryCount++;
     }
@@ -1488,19 +1501,7 @@ static void buildLibraryEntries() {
       g_library.entryCount++;
     }
     if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
-      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_STATS;
-      g_library.entryRefs[g_library.entryCount] = -1;
-      g_library.entryDepths[g_library.entryCount] = 0;
-      g_library.entryCount++;
-    }
-    if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
-      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_TIMER;
-      g_library.entryRefs[g_library.entryCount] = -1;
-      g_library.entryDepths[g_library.entryCount] = 0;
-      g_library.entryCount++;
-    }
-    if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
-      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_DICE;
+      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_APPS;
       g_library.entryRefs[g_library.entryCount] = -1;
       g_library.entryDepths[g_library.entryCount] = 0;
       g_library.entryCount++;
@@ -2927,7 +2928,7 @@ static void drawLibrary() {
   int ascent = u8g2.getFontAscent();
   int descent = u8g2.getFontDescent();
   int lineH = (ascent - descent) + g_settings.lineGap + 1;
-  int y = drawSectionHeader(g_library.booksFolderMode ? "Books" : "Library", true);
+  int y = drawSectionHeader(g_library.booksFolderMode ? "Books" : g_library.appsMode ? "Apps" : "Library", true);
 
   int totalItems = g_library.entryCount;
   // y is the baseline of the first row; only count rows that fit completely.
@@ -2971,6 +2972,7 @@ static void drawLibrary() {
     String label = libraryEntryLabel(idx);
     bool isSystem = (g_library.entryTypes[idx] == LIB_ENTRY_BOOKMARKS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_LIST ||
+                     g_library.entryTypes[idx] == LIB_ENTRY_APPS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_STATS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_TIMER ||
                      g_library.entryTypes[idx] == LIB_ENTRY_DICE ||
@@ -5244,8 +5246,22 @@ static void enterBooksList(const String& selectPath) {
   g_library.currentFolder = "";
   g_library.selectedItem = 0;
   g_library.booksFolderMode = (g_library.bookCount > 0);
+  g_library.appsMode = false;
   for (int i = 0; i < g_library.bookCount; i++) {
     if (selectPath == g_library.books[i].path) { g_library.selectedItem = i; break; }
+  }
+  drawLibrary();
+}
+
+// Open the "Apps" list and preselect the given app.
+static void enterAppsList(LibraryEntryType app) {
+  mode = MODE_LIBRARY;
+  g_library.booksFolderMode = false;
+  g_library.appsMode = true;
+  buildLibraryEntries();
+  g_library.selectedItem = 0;
+  for (int i = 0; i < g_library.entryCount; i++) {
+    if (g_library.entryTypes[i] == app) { g_library.selectedItem = i; break; }
   }
   drawLibrary();
 }
@@ -5466,6 +5482,11 @@ static void handleModeLibrary() {
     return;
   }
 
+  if (entryType == LIB_ENTRY_APPS) {
+    enterAppsList(LIB_ENTRY_STATS);
+    return;
+  }
+
   if (entryType == LIB_ENTRY_STATS) {
     mode = MODE_STATS;
     drawStats();
@@ -5498,7 +5519,7 @@ static void handleModeLibrary() {
 //  - running: short/double = pause,  long = stop
 //  - paused:  short/double = resume, long = stop
 //  - done:    any click = back to set
-//  - triple click ends the timer and goes home (handled in loop())
+//  - triple click ends the timer and returns to the Apps list (see loop())
 // ============================================================================
 static uint32_t timerRemainingMs() {
   if (g_timer.phase == TIMER_PAUSED) return g_timer.remainingMs;
@@ -5560,7 +5581,7 @@ static void drawTimer(bool fullRefresh) {
       legend = "1x: weiter   halten: Stopp";
     } else {
       status = "Zeit abgelaufen!";
-      legend = "1x: neuer Timer   3x: Home";
+      legend = "1x: neuer Timer   3x: Apps";
     }
   }
 
@@ -5667,7 +5688,7 @@ static void handleModeTimer() {
 
 // ============================================================================
 //  Dice
-//  - short/double = roll, long = number of dice (1..6), triple = home
+//  - short/double = roll, long = number of dice (1..6), triple = Apps list
 // ============================================================================
 static void drawDie(int x, int y, int size, int value) {
   gfx.fillRoundRect(x, y, size, size, size / 6, 1);
@@ -5709,7 +5730,7 @@ static void drawDice() {
     y += size + gap;
   }
 
-  drawCenteredText(u8g2_font_5x7_tf, "1x: w\xC3\xBCrfeln   halten: Anzahl   3x: Home", SCREEN_H - 3);
+  drawCenteredText(u8g2_font_5x7_tf, "1x: w\xC3\xBCrfeln   halten: Anzahl   3x: Apps", SCREEN_H - 3);
   u8g2.setFont(MAIN_FONT);
   display.update();
 }
@@ -5871,15 +5892,14 @@ static void drawStats() {
     row(u8g2_font_helvR08_te, last);
   }
 
-  drawCenteredText(u8g2_font_5x7_tf, "1x: zur\xC3\xBC" "ck   3x: Home", SCREEN_H - 2);
+  drawCenteredText(u8g2_font_5x7_tf, "1x: zur\xC3\xBC" "ck", SCREEN_H - 2);
   u8g2.setFont(MAIN_FONT);
   display.update();
 }
 
 static void handleModeStats() {
   if (btns.shortClick || btns.doubleClick || btns.longClick) {
-    mode = MODE_LIBRARY;
-    drawLibrary();
+    enterAppsList(LIB_ENTRY_STATS);
   }
 }
 
@@ -6049,10 +6069,17 @@ void loop() {
 
   if (btns.tripleClick && mode != MODE_UPLOAD && mode != MODE_BM_PREVIEW) {
     // Reader -> Books list (current book preselected) -> Home
+    // App -> Apps list (current app preselected) -> Home
     if (mode == MODE_READER || mode == MODE_CHAPTERS) {
       enterBooksList(g_reader.currentBookPath);
+    } else if (mode == MODE_TIMER) {
+      leaveTimer();
+      enterAppsList(LIB_ENTRY_TIMER);
+    } else if (mode == MODE_DICE) {
+      enterAppsList(LIB_ENTRY_DICE);
+    } else if (mode == MODE_STATS) {
+      enterAppsList(LIB_ENTRY_STATS);
     } else {
-      if (mode == MODE_TIMER) leaveTimer();
       enterLibraryRoot(true);
     }
     resetInputFrontend();

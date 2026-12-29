@@ -98,21 +98,22 @@ Hat ein Buch keine erkannten Überschriften, zeigt die Kapitelansicht „No chap
 | Lesemodus | nächste Seite | vorherige Seite | Seite als Zitat speichern | → Bücherliste (aktuelles Buch markiert) |
 | Bücherliste | nächster Eintrag | Buch öffnen | Buch löschen (mit Rückfrage) | → Startseite |
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
-| Statistik | zurück | zurück | zurück | → Startseite |
-| Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Startseite |
-| Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Startseite |
-| Würfel | würfeln | würfeln | Anzahl Würfel (1–6) | → Startseite |
+| Apps | nächster Eintrag | App öffnen | – | → Startseite |
+| Statistik | zurück | zurück | zurück | → Apps |
+| Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Apps |
+| Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Apps |
+| Würfel | würfeln | würfeln | Anzahl Würfel (1–6) | → Apps |
 | Rückfrage-Dialog | Option wechseln | markierte Option wählen | abbrechen | abbrechen |
 
 Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig gelesene Buch gelöscht werden soll („Behalten“ ist vorausgewählt). Ohne Eingabe bricht der Dialog nach 30 s ab. Löschanfragen vom PC (`pala_upload.py del`, Sync) werden ohne Rückfrage sofort ausgeführt.
 
 ### Lesestatistik
 
-Startseite → **Statistik** zeigt das zuletzt geöffnete Buch (Fortschritt, Lesezeit, geschätzte Restzeit) und die Gesamtwerte (Seiten, Zeit, Tempo, beendete Bücher). Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit. Wird ein Buch gelöscht, verschwinden seine Werte, die Gesamtwerte bleiben; nur ein Factory Reset löscht sie.
+Startseite → **Apps** → **Statistik** zeigt das zuletzt geöffnete Buch (Fortschritt, Lesezeit, geschätzte Restzeit) und die Gesamtwerte (Seiten, Zeit, Tempo, beendete Bücher). Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit. Wird ein Buch gelöscht, verschwinden seine Werte, die Gesamtwerte bleiben; nur ein Factory Reset löscht sie.
 
 ### Timer
 
-Startseite → **Timer**. Dauer wählen (1–120 Min., die zuletzt benutzte ist vorausgewählt) und mit Doppelklick starten.
+Startseite → **Apps** → **Timer**. Dauer wählen (1–120 Min., die zuletzt benutzte ist vorausgewählt) und mit Doppelklick starten.
 Während der Timer läuft, wird die Restzeit angezeigt und der Bildschirm füllt sich von links nach rechts schwarz.
 Um das E-Paper zu schonen, aktualisiert die Anzeige in Schritten: alle 30 s, unter 10 Min. alle 10 s, in der letzten Minute alle 5 s, in den letzten 10 s jede Sekunde.
 Nach Ablauf ist der Bildschirm komplett schwarz und die LED auf der Platine blinkt 20 s lang (einen Summer gibt es nicht).
@@ -121,7 +122,7 @@ Der Deep Sleep ist nur bei laufendem Timer abgeschaltet. Bei Pause, Stopp oder n
 
 ### Würfel
 
-Startseite → **Würfel** würfelt sofort. Bei mehreren Würfeln wird auch die Summe angezeigt; die Anzahl bleibt gespeichert. Der Wurfzähler zeigt, dass neu gewürfelt wurde, auch wenn die Augen gleich bleiben.
+Startseite → **Apps** → **Würfel** würfelt sofort. Bei mehreren Würfeln wird auch die Summe angezeigt; die Anzahl bleibt gespeichert. Der Wurfzähler zeigt, dass neu gewürfelt wurde, auch wenn die Augen gleich bleiben.
 
 ## Bauen & Flashen
 

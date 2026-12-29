@@ -106,21 +106,22 @@ The selected entry scrolls to stay centered; up to six entries are visible at on
 | Reader | next page | previous page | save page as quote | → Books list (current book selected) |
 | Books list | next entry | open book | delete book (asks first) | → Home |
 | Home | next entry | open entry | – | – |
-| Statistics | back | back | back | → Home |
-| Timer: set | next preset | start | +1 min | → Home |
-| Timer: running / paused | pause / resume | pause / resume | stop | end timer → Home |
-| Dice | roll | roll | number of dice (1–6) | → Home |
+| Apps | next entry | open app | – | → Home |
+| Statistics | back | back | back | → Apps |
+| Timer: set | next preset | start | +1 min | → Apps |
+| Timer: running / paused | pause / resume | pause / resume | stop | end timer → Apps |
+| Dice | roll | roll | number of dice (1–6) | → Apps |
 | Confirm dialog | switch option | choose selected option | cancel | cancel |
 
 Paging past the last page of a book asks whether the finished book should be deleted ("Behalten" is preselected). The confirm dialog cancels itself after 30 s without input. Deletes requested by the PC tool (`pala_upload.py del`, sync) run immediately without a dialog.
 
 ### Reading statistics
 
-Home → **Statistik** shows the last opened book (progress, reading time, estimated time left) and the totals (pages, time, pace, finished books). A page counts when it is turned forward after at least 3 s; at most 5 min per page are counted. The time left is based on your own pace in that book and appears after 3 min of reading. Deleting a book removes its own figures but keeps the totals; only a factory reset clears those.
+Home → **Apps** → **Statistik** shows the last opened book (progress, reading time, estimated time left) and the totals (pages, time, pace, finished books). A page counts when it is turned forward after at least 3 s; at most 5 min per page are counted. The time left is based on your own pace in that book and appears after 3 min of reading. Deleting a book removes its own figures but keeps the totals; only a factory reset clears those.
 
 ### Timer
 
-Home → **Timer**. Pick the duration (1–120 min; the last one used is remembered) and start with a double click.
+Home → **Apps** → **Timer**. Pick the duration (1–120 min; the last one used is remembered) and start with a double click.
 While running, the remaining time is shown and the screen fills with black from left to right.
 To spare the e-paper it refreshes in steps: every 30 s, below 10 min every 10 s, in the last minute every 5 s and in the last 10 s every second.
 When time is up the screen turns fully black and the on-board LED blinks for 20 s (there is no buzzer).
@@ -129,7 +130,7 @@ Deep sleep is disabled only while the timer runs. When paused, stopped or finish
 
 ### Dice
 
-Home → **Würfel** rolls right away. With several dice the sum is shown too; the number of dice is remembered. The roll counter shows that a new roll happened even if the values repeat.
+Home → **Apps** → **Würfel** rolls right away. With several dice the sum is shown too; the number of dice is remembered. The roll counter shows that a new roll happened even if the values repeat.
 
 ## Prerequisites
 
