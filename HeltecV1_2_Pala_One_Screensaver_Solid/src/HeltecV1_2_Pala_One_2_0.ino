@@ -53,6 +53,10 @@ static const uint32_t BAT_CACHE_MS = 120000;
 static const int TIMER_MAX_MIN = 120;
 static const uint32_t TIMER_LED_MS = 20000;
 static const int DICE_MAX = 6;
+static const uint32_t STATS_MIN_PAGE_MS = 3000;     // faster = skimming, not counted
+static const uint32_t STATS_MAX_PAGE_MS = 300000;   // longer = put aside, capped
+static const uint32_t STATS_FLUSH_PAGES = 5;
+static const uint32_t STATS_MIN_ESTIMATE_S = 180;
 
 static const int FULL_REFRESH_EVERY_N_PAGES = 100;
 static const int MENU_FULL_REFRESH_EVERY = 60;
@@ -92,7 +96,8 @@ enum Mode {
   MODE_BM_PREVIEW,
   MODE_CHAPTERS,
   MODE_TIMER,
-  MODE_DICE
+  MODE_DICE,
+  MODE_STATS
 };
 
 enum ReaderLongPressAction {
@@ -106,6 +111,7 @@ enum LibraryEntryType {
   LIB_ENTRY_BOOK,
   LIB_ENTRY_BOOKMARKS,
   LIB_ENTRY_LIST,
+  LIB_ENTRY_STATS,
   LIB_ENTRY_TIMER,
   LIB_ENTRY_DICE,
   LIB_ENTRY_SETTINGS,
@@ -228,6 +234,30 @@ struct DiceState {
   int count = 1;
   uint8_t values[DICE_MAX] = {1};
   uint32_t rolls = 0;
+};
+
+// Per-book reading statistics, packed into a single NVS value.
+struct BookStats {
+  uint32_t bytes = 0;     // text actually read (independent of the font size)
+  uint32_t seconds = 0;
+  bool finished = false;
+};
+
+struct TotalStats {
+  uint32_t pages = 0;
+  uint32_t seconds = 0;
+  uint32_t finished = 0;
+};
+
+// Not yet saved reading activity of the open book.
+struct StatsState {
+  uint32_t pageShownMs = 0;   // 0 = no page is being timed
+  uint32_t pageOffset = 0;
+  uint32_t pages = 0;
+  uint32_t ms = 0;
+  uint32_t bytes = 0;
+  bool finished = false;
+  bool moved = false;
 };
 
 struct UploadState {
@@ -359,6 +389,7 @@ ListState g_list;
 SettingsUiState g_settingsUi;
 TimerState g_timer;
 DiceState g_dice;
+StatsState g_stats;
 UploadState g_upload;
 SerialUploadState g_serUp;
 BatteryState g_battery;
@@ -462,6 +493,11 @@ static void enterTimer();
 static void leaveTimer();
 static void drawTimer(bool fullRefresh = false);
 static void handleModeTimer();
+static void statsPageShown(uint32_t offset);
+static void statsPageRead(uint32_t endOffset);
+static void statsFlush();
+static void drawStats();
+static void handleModeStats();
 static void enterDice();
 static void handleModeDice();
 static void handleModeSettings();
@@ -748,6 +784,7 @@ static void resetInputFrontend() {
 //  Book / FS helpers
 // ============================================================================
 static void safeCloseCurrentBook() {
+  statsFlush();
   if (g_reader.file) g_reader.file.close();
 }
 
@@ -1209,6 +1246,8 @@ static String bmKeyFor(const String& bookKey) {
 static void deleteBookMetadata(const String& path) {
   String key = prefKeyForBook(path);
   prefs.remove((key + "_p").c_str());
+  prefs.remove((key + "_s").c_str());
+  if (prefs.getString("stats_last", "") == path) prefs.remove("stats_last");
   prefs.remove(bmKeyFor(key).c_str());
   String cachePath = pageCachePathForBook(path);
   if (FS.exists(cachePath)) FS.remove(cachePath);
@@ -1229,6 +1268,13 @@ static void migrateBookMetadata(const String& oldPath, const String& newPath) {
     prefs.putInt((newKey + "_p").c_str(), progress);
     prefs.remove((oldKey + "_p").c_str());
   }
+
+  uint64_t stats = prefs.getULong64((oldKey + "_s").c_str(), 0);
+  if (stats != 0) {
+    prefs.putULong64((newKey + "_s").c_str(), stats);
+    prefs.remove((oldKey + "_s").c_str());
+  }
+  if (prefs.getString("stats_last", "") == oldPath) prefs.putString("stats_last", newPath);
 
   uint8_t buf[1 + MAX_BOOKMARKS * 2] = {0};
   size_t got = prefs.getBytes(bmKeyFor(oldKey).c_str(), buf, sizeof(buf));
@@ -1378,6 +1424,7 @@ static String libraryEntryLabel(int idx) {
     case LIB_ENTRY_BOOK:      return bookLeafLabel(g_library.entryRefs[idx]);
     case LIB_ENTRY_BOOKMARKS: return "Bookmarks";
     case LIB_ENTRY_LIST:      return "List";
+    case LIB_ENTRY_STATS:     return "Statistik";
     case LIB_ENTRY_TIMER:     return "Timer";
     case LIB_ENTRY_DICE:      return "W\xC3\xBCrfel";
     case LIB_ENTRY_SETTINGS:  return "Settings";
@@ -1436,6 +1483,12 @@ static void buildLibraryEntries() {
 
     if (listHasVisibleItems() && g_library.entryCount < MAX_LIBRARY_ENTRIES) {
       g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_LIST;
+      g_library.entryRefs[g_library.entryCount] = -1;
+      g_library.entryDepths[g_library.entryCount] = 0;
+      g_library.entryCount++;
+    }
+    if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
+      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_STATS;
       g_library.entryRefs[g_library.entryCount] = -1;
       g_library.entryDepths[g_library.entryCount] = 0;
       g_library.entryCount++;
@@ -2418,6 +2471,7 @@ static void renderCurrentPage() {
   if (toastActive) drawToastIfActive();
   else drawStatusBar(start);
   display.update();
+  if (mode == MODE_READER) statsPageShown(start);
 }
 
 // ============================================================================
@@ -2876,9 +2930,8 @@ static void drawLibrary() {
   int y = drawSectionHeader(g_library.booksFolderMode ? "Books" : "Library", true);
 
   int totalItems = g_library.entryCount;
-  // int visible = (SCREEN_H - y - BOT_PAD) / lineH;
-  int availableHeight = SCREEN_H - y - BOT_PAD;
-  int visible = (availableHeight + (lineH / 2) / lineH);
+  // y is the baseline of the first row; only count rows that fit completely.
+  int visible = (SCREEN_H - BOT_PAD + descent - y) / lineH + 1;
   if (visible < 3) visible = 3;
   if (visible > 6) visible = 6;
 
@@ -2918,6 +2971,7 @@ static void drawLibrary() {
     String label = libraryEntryLabel(idx);
     bool isSystem = (g_library.entryTypes[idx] == LIB_ENTRY_BOOKMARKS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_LIST ||
+                     g_library.entryTypes[idx] == LIB_ENTRY_STATS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_TIMER ||
                      g_library.entryTypes[idx] == LIB_ENTRY_DICE ||
                      g_library.entryTypes[idx] == LIB_ENTRY_SETTINGS ||
@@ -5412,6 +5466,12 @@ static void handleModeLibrary() {
     return;
   }
 
+  if (entryType == LIB_ENTRY_STATS) {
+    mode = MODE_STATS;
+    drawStats();
+    return;
+  }
+
   if (entryType == LIB_ENTRY_TIMER) {
     enterTimer();
     return;
@@ -5625,7 +5685,7 @@ static void drawDie(int x, int y, int size, int value) {
 
 static void drawDice() {
   prepareMenuFrame();
-  drawSectionHeader("W\xC3\xBCrfel", true);
+  int contentTop = drawSectionHeader("W\xC3\xBCrfel", true);
 
   // The roll number shows that a new roll happened even if the values repeat.
   int sum = 0;
@@ -5633,13 +5693,13 @@ static void drawDice() {
   char info[40];
   if (g_dice.count > 1) snprintf(info, sizeof(info), "Wurf %u: Summe %d", (unsigned)g_dice.rolls, sum);
   else snprintf(info, sizeof(info), "Wurf %u", (unsigned)g_dice.rolls);
-  drawCenteredText(BOLD_FONT, info, 12);
+  drawCenteredText(u8g2_font_helvB08_te, info, 12);
 
-  const int areaTop = 19;
-  const int areaH = 90;
+  const int areaTop = contentTop - UI_HEADER_GAP - 9;   // just below the header line
+  const int areaH = 110 - areaTop;
   const int perRow = g_dice.count <= 3 ? g_dice.count : (g_dice.count + 1) / 2;
   const int rows = g_dice.count <= 3 ? 1 : 2;
-  const int size = rows == 2 ? 42 : (g_dice.count == 3 ? 72 : 82);
+  const int size = rows == 2 ? (areaH - 5) / 2 : min(areaH, g_dice.count == 3 ? 72 : 82);
   const int gap = rows == 2 ? 5 : 10;
   int y = areaTop + (areaH - rows * size - (rows - 1) * gap) / 2;
   for (int i = 0; i < g_dice.count; i += perRow) {
@@ -5676,6 +5736,150 @@ static void handleModeDice() {
     rollDice();
   } else if (btns.shortClick || btns.doubleClick) {
     rollDice();
+  }
+}
+
+// ============================================================================
+//  Reading statistics
+//  A page counts when it is turned forward after STATS_MIN_PAGE_MS. Activity is
+//  collected in RAM and saved every few pages and whenever the book is closed.
+// ============================================================================
+static BookStats loadBookStats(const String& bookKey) {
+  uint64_t v = prefs.getULong64((bookKey + "_s").c_str(), 0);
+  BookStats st;
+  st.bytes = (uint32_t)v;
+  st.seconds = (uint32_t)(v >> 32) & 0x7FFFFFFFUL;
+  st.finished = (v >> 63) != 0;
+  return st;
+}
+
+static void saveBookStats(const String& bookKey, const BookStats& st) {
+  uint64_t v = ((uint64_t)(st.finished ? 1 : 0) << 63) |
+               ((uint64_t)(st.seconds & 0x7FFFFFFFUL) << 32) | st.bytes;
+  prefs.putULong64((bookKey + "_s").c_str(), v);
+}
+
+static void statsPageShown(uint32_t offset) {
+  // A redraw of the same page (quote, dialog) must not restart the clock.
+  if (g_stats.pageShownMs != 0 && g_stats.pageOffset == offset) return;
+  g_stats.pageShownMs = max((uint32_t)1, (uint32_t)millis());
+  g_stats.pageOffset = offset;
+  g_stats.moved = true;
+}
+
+static void statsPageRead(uint32_t endOffset) {
+  if (g_stats.pageShownMs == 0) return;
+  uint32_t ms = millis() - g_stats.pageShownMs;
+  g_stats.pageShownMs = 0;
+  if (ms < STATS_MIN_PAGE_MS || endOffset <= g_stats.pageOffset) return;
+
+  g_stats.pages++;
+  g_stats.ms += min(ms, STATS_MAX_PAGE_MS);
+  g_stats.bytes += endOffset - g_stats.pageOffset;
+  if (g_stats.pages >= STATS_FLUSH_PAGES) statsFlush();
+}
+
+static void statsFlush() {
+  if (g_reader.currentBookKey.length() > 0 && (g_stats.moved || g_stats.pages > 0 || g_stats.finished)) {
+    if (g_stats.pages > 0 || g_stats.finished) {
+      BookStats book = loadBookStats(g_reader.currentBookKey);
+      TotalStats total;
+      prefs.getBytes("stats_all", &total, sizeof(total));
+
+      uint32_t secs = (g_stats.ms + 500) / 1000;
+      book.bytes += g_stats.bytes;
+      book.seconds += secs;
+      total.pages += g_stats.pages;
+      total.seconds += secs;
+      if (g_stats.finished && !book.finished) {
+        book.finished = true;
+        total.finished++;
+      }
+      saveBookStats(g_reader.currentBookKey, book);
+      prefs.putBytes("stats_all", &total, sizeof(total));
+    }
+    if (prefs.getString("stats_last", "") != g_reader.currentBookPath) {
+      prefs.putString("stats_last", g_reader.currentBookPath);
+    }
+    prefs.putUInt("stats_pos", g_stats.pageOffset);
+  }
+  g_stats = StatsState();
+}
+
+static String statsDuration(uint32_t secs) {
+  uint32_t mins = (secs + 30) / 60;
+  if (mins < 60) return String(mins) + " min";
+  return String(mins / 60) + " h " + String(mins % 60) + " min";
+}
+
+static void drawStats() {
+  TotalStats total;
+  prefs.getBytes("stats_all", &total, sizeof(total));
+  String path = prefs.getString("stats_last", "");
+  uint32_t pos = prefs.getUInt("stats_pos", 0);
+  uint32_t size = 0;
+  if (path.length() > 0 && FS.exists(path)) {
+    File f = FS.open(path, "r");
+    if (f) { size = f.size(); f.close(); }
+  }
+
+  prepareMenuFrame();
+  int y = drawSectionHeader("Lesestatistik", true) - 2;
+  const int maxW = SCREEN_W - 2 * UI_LIST_LEFT;
+  auto row = [&](const uint8_t* font, const String& text) {
+    u8g2.setFont(font);
+    u8g2.setCursor(UI_LIST_LEFT, y);
+    u8g2.print(text.c_str());
+    y += 12;
+  };
+
+  if (size > 0) {
+    BookStats book = loadBookStats(prefKeyForBook(path));
+    if (pos > size) pos = size;
+    int pct = book.finished ? 100 : (int)((uint64_t)pos * 100 / size);
+
+    String name = bookDisplayName(path);
+    u8g2.setFont(u8g2_font_helvB08_te);
+    while (name.length() > 0 && u8g2.getUTF8Width(name.c_str()) > maxW) name.remove(name.length() - 1);
+    name = name.substring(0, utf8CompletePrefixLen(name));
+    row(u8g2_font_helvB08_te, name);
+
+    gfx.drawRect(UI_LIST_LEFT, y - 8, maxW, 6, 1);
+    gfx.fillRect(UI_LIST_LEFT, y - 8, maxW * pct / 100, 6, 1);
+    y += 9;
+
+    row(u8g2_font_helvR08_te, String(pct) + "% gelesen, " + statsDuration(book.seconds) + " Lesezeit");
+    if (book.finished) {
+      row(u8g2_font_helvR08_te, "Zu Ende gelesen");
+    } else if (book.seconds >= STATS_MIN_ESTIMATE_S && book.bytes > 0) {
+      uint32_t left = (uint32_t)((uint64_t)(size - pos) * book.seconds / book.bytes);
+      row(u8g2_font_helvB08_te, "Noch ca. " + statsDuration(left));
+    } else {
+      row(u8g2_font_helvR08_te, "Restzeit: erst ein paar Seiten lesen");
+    }
+    y += 3;
+  }
+
+  if (total.pages == 0 && size == 0) {
+    row(u8g2_font_helvR08_te, "Noch nichts gelesen.");
+  } else {
+    row(u8g2_font_helvR08_te, "Gesamt: " + String(total.pages) + " Seiten in " + statsDuration(total.seconds));
+    String last = "Beendet: " + String(total.finished) + (total.finished == 1 ? " Buch" : " B\xC3\xBC" "cher");
+    if (total.seconds >= STATS_MIN_ESTIMATE_S) {
+      last += ", Tempo: " + String((uint32_t)((uint64_t)total.pages * 3600 / total.seconds)) + " Seiten/h";
+    }
+    row(u8g2_font_helvR08_te, last);
+  }
+
+  drawCenteredText(u8g2_font_5x7_tf, "1x: zur\xC3\xBC" "ck   3x: Home", SCREEN_H - 2);
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+static void handleModeStats() {
+  if (btns.shortClick || btns.doubleClick || btns.longClick) {
+    mode = MODE_LIBRARY;
+    drawLibrary();
   }
 }
 
@@ -5738,7 +5942,12 @@ static void handleModeReader() {
     // 2. Sind wir auf der letzten Seite angekommen UND drücken erneut weiter?
     bool isAtEnd = g_reader.eofReached && (g_reader.pageIndex >= g_reader.knownPages - 1);
 
+    // Only forward page turns count as reading.
+    statsPageRead(isAtEnd ? (uint32_t)g_reader.file.size()
+                          : g_reader.pageOffsets[min(g_reader.pageIndex + 1, g_reader.knownPages - 1)]);
+
     if (isAtEnd) {
+      g_stats.finished = true;
       String finishedPath = g_reader.currentBookPath;
       bool del = runChoiceDialog("Buch zu Ende gelesen", bookDisplayName(finishedPath),
                                  "Vom Pala l\xC3\xB6schen?", "L\xC3\xB6schen", "Behalten");
@@ -5863,6 +6072,7 @@ void loop() {
     case MODE_CHAPTERS:       handleModeChapters(); break;
     case MODE_TIMER:          handleModeTimer(); break;
     case MODE_DICE:           handleModeDice(); break;
+    case MODE_STATS:          handleModeStats(); break;
   }
 
   // Animate a too-long selected library title as a scrolling marquee.
