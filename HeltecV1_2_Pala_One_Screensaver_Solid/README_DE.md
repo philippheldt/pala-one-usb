@@ -100,6 +100,7 @@ Hat ein Buch keine erkannten Überschriften, zeigt die Kapitelansicht „No chap
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
 | Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Startseite |
 | Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Startseite |
+| Würfel | würfeln | würfeln | Anzahl Würfel (1–6) | → Startseite |
 | Rückfrage-Dialog | Option wechseln | markierte Option wählen | abbrechen | abbrechen |
 
 Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig gelesene Buch gelöscht werden soll („Behalten“ ist vorausgewählt). Ohne Eingabe bricht der Dialog nach 30 s ab. Löschanfragen vom PC (`pala_upload.py del`, Sync) werden ohne Rückfrage sofort ausgeführt.
@@ -112,6 +113,10 @@ Um das E-Paper zu schonen, aktualisiert die Anzeige in Schritten: alle 30 s, unt
 Nach Ablauf ist der Bildschirm komplett schwarz und die LED auf der Platine blinkt 20 s lang (einen Summer gibt es nicht).
 
 Der Deep Sleep ist nur bei laufendem Timer abgeschaltet. Bei Pause, Stopp oder nach Ablauf gilt wieder der normale Sleep-Timeout; ein pausierter Timer übersteht den Deep Sleep und erscheint nach dem Aufwecken wieder. Verlassen per Triple-Klick beendet den Timer.
+
+### Würfel
+
+Startseite → **Würfel** würfelt sofort. Bei mehreren Würfeln wird auch die Summe angezeigt; die Anzahl bleibt gespeichert. Der Wurfzähler zeigt, dass neu gewürfelt wurde, auch wenn die Augen gleich bleiben.
 
 ## Bauen & Flashen
 

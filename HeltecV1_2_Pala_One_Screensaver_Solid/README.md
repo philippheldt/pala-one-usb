@@ -108,6 +108,7 @@ The selected entry scrolls to stay centered; up to six entries are visible at on
 | Home | next entry | open entry | – | – |
 | Timer: set | next preset | start | +1 min | → Home |
 | Timer: running / paused | pause / resume | pause / resume | stop | end timer → Home |
+| Dice | roll | roll | number of dice (1–6) | → Home |
 | Confirm dialog | switch option | choose selected option | cancel | cancel |
 
 Paging past the last page of a book asks whether the finished book should be deleted ("Behalten" is preselected). The confirm dialog cancels itself after 30 s without input. Deletes requested by the PC tool (`pala_upload.py del`, sync) run immediately without a dialog.
@@ -120,6 +121,10 @@ To spare the e-paper it refreshes in steps: every 30 s, below 10 min every 10 s,
 When time is up the screen turns fully black and the on-board LED blinks for 20 s (there is no buzzer).
 
 Deep sleep is disabled only while the timer runs. When paused, stopped or finished, the normal sleep timeout applies again; a paused timer survives deep sleep and is shown again after waking. Leaving with a triple click ends the timer.
+
+### Dice
+
+Home → **Würfel** rolls right away. With several dice the sum is shown too; the number of dice is remembered. The roll counter shows that a new roll happened even if the values repeat.
 
 ## Prerequisites
 

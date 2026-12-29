@@ -52,6 +52,7 @@ static const uint32_t BAT_CACHE_MS = 120000;
 
 static const int TIMER_MAX_MIN = 120;
 static const uint32_t TIMER_LED_MS = 20000;
+static const int DICE_MAX = 6;
 
 static const int FULL_REFRESH_EVERY_N_PAGES = 100;
 static const int MENU_FULL_REFRESH_EVERY = 60;
@@ -90,7 +91,8 @@ enum Mode {
   MODE_BM_LIST,
   MODE_BM_PREVIEW,
   MODE_CHAPTERS,
-  MODE_TIMER
+  MODE_TIMER,
+  MODE_DICE
 };
 
 enum ReaderLongPressAction {
@@ -105,6 +107,7 @@ enum LibraryEntryType {
   LIB_ENTRY_BOOKMARKS,
   LIB_ENTRY_LIST,
   LIB_ENTRY_TIMER,
+  LIB_ENTRY_DICE,
   LIB_ENTRY_SETTINGS,
   LIB_ENTRY_ABOUT,
   LIB_ENTRY_UPLOAD
@@ -219,6 +222,12 @@ struct TimerState {
   uint32_t remainingMs = 0;   // valid while paused
   uint32_t shownStep = 0;     // display step of the last drawn frame
   uint32_t doneMs = 0;
+};
+
+struct DiceState {
+  int count = 1;
+  uint8_t values[DICE_MAX] = {1};
+  uint32_t rolls = 0;
 };
 
 struct UploadState {
@@ -349,6 +358,7 @@ ToastState g_toast;
 ListState g_list;
 SettingsUiState g_settingsUi;
 TimerState g_timer;
+DiceState g_dice;
 UploadState g_upload;
 SerialUploadState g_serUp;
 BatteryState g_battery;
@@ -452,6 +462,8 @@ static void enterTimer();
 static void leaveTimer();
 static void drawTimer(bool fullRefresh = false);
 static void handleModeTimer();
+static void enterDice();
+static void handleModeDice();
 static void handleModeSettings();
 static void drawBookmarksBookSelect();
 static void drawBookmarksList();
@@ -569,6 +581,7 @@ static void loadSettings() {
   if (g_settings.sleepSecs < 10) g_settings.sleepSecs = 10;
   if (g_settings.sleepSecs > 3600) g_settings.sleepSecs = 3600;
   g_timer.setMinutes = constrain((int)prefs.getInt("cfg_timer", 10), 1, TIMER_MAX_MIN);
+  g_dice.count = constrain((int)prefs.getInt("cfg_dice", 1), 1, DICE_MAX);
 
   g_settings.lineGap = prefs.getInt("cfg_lgap", 0);
   if (g_settings.lineGap < 0) g_settings.lineGap = 0;
@@ -1366,6 +1379,7 @@ static String libraryEntryLabel(int idx) {
     case LIB_ENTRY_BOOKMARKS: return "Bookmarks";
     case LIB_ENTRY_LIST:      return "List";
     case LIB_ENTRY_TIMER:     return "Timer";
+    case LIB_ENTRY_DICE:      return "W\xC3\xBCrfel";
     case LIB_ENTRY_SETTINGS:  return "Settings";
     case LIB_ENTRY_ABOUT:     return "Device";
     case LIB_ENTRY_UPLOAD:    return "Upload";
@@ -1428,6 +1442,12 @@ static void buildLibraryEntries() {
     }
     if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
       g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_TIMER;
+      g_library.entryRefs[g_library.entryCount] = -1;
+      g_library.entryDepths[g_library.entryCount] = 0;
+      g_library.entryCount++;
+    }
+    if (g_library.entryCount < MAX_LIBRARY_ENTRIES) {
+      g_library.entryTypes[g_library.entryCount] = LIB_ENTRY_DICE;
       g_library.entryRefs[g_library.entryCount] = -1;
       g_library.entryDepths[g_library.entryCount] = 0;
       g_library.entryCount++;
@@ -2899,6 +2919,7 @@ static void drawLibrary() {
     bool isSystem = (g_library.entryTypes[idx] == LIB_ENTRY_BOOKMARKS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_LIST ||
                      g_library.entryTypes[idx] == LIB_ENTRY_TIMER ||
+                     g_library.entryTypes[idx] == LIB_ENTRY_DICE ||
                      g_library.entryTypes[idx] == LIB_ENTRY_SETTINGS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_ABOUT ||
                      g_library.entryTypes[idx] == LIB_ENTRY_UPLOAD);
@@ -5396,6 +5417,11 @@ static void handleModeLibrary() {
     return;
   }
 
+  if (entryType == LIB_ENTRY_DICE) {
+    enterDice();
+    return;
+  }
+
   if (entryType == LIB_ENTRY_SETTINGS) {
     g_settingsUi.selectedIndex = 0;
     mode = MODE_SETTINGS;
@@ -5429,7 +5455,7 @@ static uint32_t timerDisplayStep(uint32_t remMs) {
   return ((secs + step - 1) / step) * step;
 }
 
-static void drawTimerCentered(const uint8_t* font, const char* text, int baseline) {
+static void drawCenteredText(const uint8_t* font, const char* text, int baseline) {
   u8g2.setFont(font);
   u8g2.setCursor((SCREEN_W - u8g2.getUTF8Width(text)) / 2, baseline);
   u8g2.print(text);
@@ -5481,9 +5507,9 @@ static void drawTimer(bool fullRefresh) {
   // Elapsed share is black; text on top of it flips to white.
   if (fillW > 0) gfx.fillRect(0, 0, fillW, SCREEN_H, 1);
   gfx.invertLeftOf = fillW;
-  if (status) drawTimerCentered(BOLD_FONT, status, 14);
-  drawTimerCentered(u8g2_font_logisoso58_tf, timeText, 90);
-  drawTimerCentered(u8g2_font_5x7_tf, legend, SCREEN_H - 4);
+  if (status) drawCenteredText(BOLD_FONT, status, 14);
+  drawCenteredText(u8g2_font_logisoso58_tf, timeText, 90);
+  drawCenteredText(u8g2_font_5x7_tf, legend, SCREEN_H - 4);
   gfx.invertLeftOf = 0;
 
   u8g2.setFont(MAIN_FONT);
@@ -5576,6 +5602,80 @@ static void handleModeTimer() {
       digitalWrite(LED_BUILTIN, (t < TIMER_LED_MS && (t / 250) % 2 == 0) ? HIGH : LOW);
       break;
     }
+  }
+}
+
+// ============================================================================
+//  Dice
+//  - short/double = roll, long = number of dice (1..6), triple = home
+// ============================================================================
+static void drawDie(int x, int y, int size, int value) {
+  gfx.fillRoundRect(x, y, size, size, size / 6, 1);
+  gfx.fillRoundRect(x + 2, y + 2, size - 4, size - 4, size / 6 - 1, 0);
+
+  int c = size / 2;
+  int d = size / 4;
+  int pip = size / 11;
+  auto dot = [&](int dx, int dy) { gfx.fillCircle(x + c + dx * d, y + c + dy * d, pip, 1); };
+  if (value % 2 == 1) dot(0, 0);
+  if (value >= 2) { dot(-1, -1); dot(1, 1); }
+  if (value >= 4) { dot(1, -1); dot(-1, 1); }
+  if (value == 6) { dot(-1, 0); dot(1, 0); }
+}
+
+static void drawDice() {
+  prepareMenuFrame();
+  drawSectionHeader("W\xC3\xBCrfel", true);
+
+  // The roll number shows that a new roll happened even if the values repeat.
+  int sum = 0;
+  for (int i = 0; i < g_dice.count; i++) sum += g_dice.values[i];
+  char info[40];
+  if (g_dice.count > 1) snprintf(info, sizeof(info), "Wurf %u: Summe %d", (unsigned)g_dice.rolls, sum);
+  else snprintf(info, sizeof(info), "Wurf %u", (unsigned)g_dice.rolls);
+  drawCenteredText(BOLD_FONT, info, 12);
+
+  const int areaTop = 19;
+  const int areaH = 90;
+  const int perRow = g_dice.count <= 3 ? g_dice.count : (g_dice.count + 1) / 2;
+  const int rows = g_dice.count <= 3 ? 1 : 2;
+  const int size = rows == 2 ? 42 : (g_dice.count == 3 ? 72 : 82);
+  const int gap = rows == 2 ? 5 : 10;
+  int y = areaTop + (areaH - rows * size - (rows - 1) * gap) / 2;
+  for (int i = 0; i < g_dice.count; i += perRow) {
+    int n = min(perRow, g_dice.count - i);
+    int x = (SCREEN_W - n * size - (n - 1) * gap) / 2;
+    for (int k = 0; k < n; k++) drawDie(x + k * (size + gap), y, size, g_dice.values[i + k]);
+    y += size + gap;
+  }
+
+  drawCenteredText(u8g2_font_5x7_tf, "1x: w\xC3\xBCrfeln   halten: Anzahl   3x: Home", SCREEN_H - 3);
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+static void rollDice() {
+  // With the radio off the hardware RNG has less entropy; mix in press timing.
+  for (int i = 0; i < g_dice.count; i++) {
+    g_dice.values[i] = (uint8_t)((esp_random() ^ ((uint32_t)micros() * 2654435761UL)) % 6 + 1);
+  }
+  g_dice.rolls++;
+  drawDice();
+}
+
+static void enterDice() {
+  mode = MODE_DICE;
+  g_dice.rolls = 0;
+  rollDice();
+}
+
+static void handleModeDice() {
+  if (btns.longClick) {
+    g_dice.count = g_dice.count % DICE_MAX + 1;
+    prefs.putInt("cfg_dice", g_dice.count);
+    rollDice();
+  } else if (btns.shortClick || btns.doubleClick) {
+    rollDice();
   }
 }
 
@@ -5762,6 +5862,7 @@ void loop() {
     case MODE_READER:         handleModeReader(); break;
     case MODE_CHAPTERS:       handleModeChapters(); break;
     case MODE_TIMER:          handleModeTimer(); break;
+    case MODE_DICE:           handleModeDice(); break;
   }
 
   // Animate a too-long selected library title as a scrolling marquee.
