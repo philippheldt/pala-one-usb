@@ -1,0 +1,3 @@
+[submodule "tools/feedbackplanet"]
+	path = tools/feedbackplanet
+	url = https://github.com/philippheldt/feedbackplanet

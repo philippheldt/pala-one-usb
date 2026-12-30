@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Convert the feedbackplanet artwork to 1-bit e-paper sprites.
 
-Usage: python3 tools/planet_assets.py <path to feedbackplanet repo>
+Usage: git submodule update --init && python3 tools/planet_assets.py
+Reads the submodule tools/feedbackplanet, or the path given as an argument.
 Writes HeltecV1_2_Pala_One_Screensaver_Solid/include/pala_planet_assets.h.
 Needs Pillow and numpy.
 
@@ -221,7 +222,8 @@ def pack(bits):
 
 
 def main():
-    base = os.path.join(sys.argv[1], "assets", "planet_assets")
+    base = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "feedbackplanet"),
+                        "assets", "planet_assets")
     side = [-STEP, 0, STEP]
     jobs = []
     own = os.path.join(os.path.dirname(os.path.abspath(__file__)), "planet_landmarks")
