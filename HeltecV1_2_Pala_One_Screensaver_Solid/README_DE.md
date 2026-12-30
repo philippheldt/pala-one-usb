@@ -110,11 +110,16 @@ Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig g
 
 ### Leseplanet
 
-Startseite → **Apps** → **Leseplanet**. Motive und Idee stammen aus [feedbackplanet](https://github.com/philippheldt/feedbackplanet). Jedes Buch bekommt einen eigenen Planeten, der beim Lesen wächst: Gebäude in fünf Stufen, Bäume, Büsche sowie Wolken, Flugzeug, Mond und Satellit am Himmel. Welche Gebäude entstehen, hängt vom Buch ab; längere Bücher haben mehr Bauplätze (4–8). Ist das Buch zu Ende, ist der Planet fertig. Gezeigt wird der Planet des zuletzt geöffneten Buchs, auch wenn es danach gelöscht wurde.
+Startseite → **Apps** → **Leseplanet**. Motive und Idee stammen aus [feedbackplanet](https://github.com/philippheldt/feedbackplanet). Ein Planet steht für alles, was du liest, und **jedes Buch ist ein Bauplatz** darauf.
 
-- **Kurzer Klick** dreht den Planeten, **Doppelklick** zeigt die Zahlen (Fortschritt, Lesezeit, geschätzte Restzeit, Gesamtwerte), **Halten** schaltet den Lockscreen an oder aus.
-- Als Lockscreen zeigt er Planet, Titel, Fortschritt und Akku und hat Vorrang vor `/sleep.bin`.
-- Lesezeit: Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit. Beim Löschen eines Buchs bleiben die Gesamtwerte erhalten; nur ein Factory Reset löscht sie.
+- **Neues Buch:** Nach etwa fünf Seiten schlägt der Pala drei Gebäude zur Auswahl vor. Gebäude, die du noch nicht hast, kommen zuerst.
+- **Wachsen:** Der Bauplatz wächst mit dem Fortschritt im Buch, in neun Schritten: fünf Baustufen, drei Bäume und ein Busch. Jeder Schritt wird beim Lesen kurz gezeigt. Ist eine Pflanze dran, suchst du sie aus drei Vorschlägen aus.
+- **Tasten bei der Auswahl:** kurzer Klick = weiter, Doppelklick = nehmen, Dreifachklick = später. Die Auswahl kommt beim nächsten Schritt wieder und ist jederzeit in der App möglich. **Halten** beim neuen Bauplatz schließt den Text dauerhaft aus, z. B. einen Leseplan (löschen und neu hochladen setzt das zurück).
+- **Artikel zählen nicht:** Texte unter 60.000 Zeichen bekommen keinen Bauplatz und zählen nicht als beendetes Buch (`PLANET_MIN_BOOK_BYTES`).
+- **In der App:** Kurzer Klick dreht den Planeten, Doppelklick zeigt die Zahlen (Fortschritt, Lesezeit, geschätzte Restzeit, Gesamtwerte), Halten schaltet den Lockscreen an oder aus.
+- **Lockscreen:** Zeigt den Bauplatz des zuletzt gelesenen Buchs, den Fortschritt und den Akku und hat Vorrang vor `/sleep.bin`.
+- Der Himmel füllt sich mit allem, was du baust, mit einem Stern pro beendetem Buch. Bauplätze bleiben, auch wenn ein Buch gelöscht wird. Platz ist für 100 Bücher; nur ein Factory Reset löscht den Planeten.
+- Lesezeit: Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit.
 - Die Motive in `include/pala_planet_assets.h` erzeugt `tools/planet_assets.py <Pfad zu feedbackplanet>`.
 
 ### Timer

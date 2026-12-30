@@ -60,9 +60,12 @@ static const uint32_t STATS_FLUSH_PAGES = 5;
 static const uint32_t STATS_MIN_ESTIMATE_S = 180;
 static const int PIG_GOAL = 100;
 static const uint32_t PIG_PALA_DELAY_MS = 1800;
-static const int PLANET_MIN_SITES = 4;
-static const int PLANET_MAX_SITES = 8;
-static const uint32_t PLANET_BYTES_PER_SITE = 50000;
+static const char* PLANET_FILE = "/planet.bin";
+static const uint32_t PLANET_MIN_BOOK_BYTES = 60000;   // shorter texts (articles) get no building site
+static const uint32_t PLANET_MIN_READ_BYTES = 2000;    // read this much before the site opens
+static const int PLANET_MAX_SITES = 100;
+static const int PLANET_MIN_RING = 4;           // the planet has room for at least this many
+static const uint8_t PLANET_OPEN = 255;         // not chosen yet
 static const int PLANET_UNITS_PER_SITE = 9;     // 5 building stages, 3 trees, 1 bush
 static const int PLANET_TOP = 70;               // highest point of the horizon
 
@@ -107,7 +110,8 @@ enum Mode {
   MODE_DICE,
   MODE_STATS,
   MODE_PIG,
-  MODE_PLANET
+  MODE_PLANET,
+  MODE_BUILD
 };
 
 enum ReaderLongPressAction {
@@ -292,24 +296,42 @@ struct PigGame {
   uint8_t scores[4] = {0, 0, 0, 0};
 };
 
-// The planet of the last opened book. Kept as a snapshot so that it survives
-// deleting the finished book.
-struct PlanetData {
-  uint32_t seed = 0;
-  uint32_t seconds = 0;
-  uint32_t secondsLeft = 0;   // 0 = not known yet
-  uint16_t permille = 0;
-  uint8_t sites = 0;          // building sites, more for longer books; 0 = no planet
-  uint8_t finished = 0;
+// What a building site consists of. The first four are also indexes into
+// PlanetSite::green; every one but the stages is chosen once by the reader.
+enum PlanetUnit { UNIT_TREE_LEFT, UNIT_TREE_RIGHT, UNIT_TREE_BETWEEN, UNIT_BUSH, UNIT_STAGE };
+
+// One building site per book. Stays when the book is deleted.
+struct PlanetSite {
+  uint32_t book = 0;                 // hash in the preference key of the book
+  uint16_t permille = 0;             // reading progress, never goes back
+  uint8_t building = PLANET_OPEN;
+  uint8_t shown = 0;                 // units already presented while reading
+  uint8_t green[4] = {PLANET_OPEN, PLANET_OPEN, PLANET_OPEN, PLANET_OPEN};
+  char title[44] = "";
 };
 
-enum PlanetUnit { UNIT_STAGE, UNIT_BUSH, UNIT_TREE_LEFT, UNIT_TREE_RIGHT, UNIT_TREE_BETWEEN };
+struct PlanetHeader {
+  uint32_t magic = 0x31544C50UL;     // "PLT1"
+  uint16_t count = 0;
+  uint16_t last = 0;                 // site of the last read book
+};
 
-struct PlanetBuild {
-  uint8_t units[PLANET_MAX_SITES] = {0};   // finished units per site
-  int done = 0;
-  int total = 0;
-  int lastSite = 0;                        // where something was built last
+struct PlanetState {
+  PlanetHeader head;
+  PlanetSite sites[PLANET_MAX_SITES];
+  bool loaded = false;
+};
+
+// Choosing what to build and showing what is new, while reading or from the app.
+struct BuildState {
+  int site = 0;
+  int slot = UNIT_STAGE;             // UNIT_STAGE = the building itself
+  int option = 0;
+  uint8_t offers[3] = {0, 0, 0};
+  uint8_t skipped = 0;               // bit per slot: "later"
+  bool choosing = false;
+  bool inReader = false;
+  bool atEnd = false;                // the book was just finished
 };
 
 struct UploadState {
@@ -445,8 +467,9 @@ StatsState g_stats;
 PigGame g_pig;
 int g_pigOption = 1;          // 0 = against the device, 1..3 = 2..4 players
 uint32_t g_pigNextMs = 0;
+PlanetState g_planet;
+BuildState g_build;
 int g_planetSite = 0;
-bool g_planetTurned = false;
 String g_planetNews;
 UploadState g_upload;
 SerialUploadState g_serUp;
@@ -556,7 +579,14 @@ static void statsPageShown(uint32_t offset);
 static void statsPageRead(uint32_t endOffset);
 static void statsFlush();
 static void drawStats();
-static void savePlanet();
+static void updatePlanet();
+static void renamePlanetSite(const String& oldKey, const String& newKey, const String& title);
+static bool planetInterrupt(bool atEnd);
+static bool planetCounts(const String& bookKey, uint32_t size);
+static void finishBookDialog();
+static void drawBuild();
+static void handleModeBuild();
+static void buildLater();
 static void drawPlanet();
 static void handleModeStats();
 static void enterDice();
@@ -564,7 +594,8 @@ static void enterPig();
 static void savePig();
 static void handleModePig();
 static void enterPlanet();
-static void drawPlanetView(bool lockScreen);
+static void drawPlanetLockScreen();
+static void buildNext();
 static void handleModePlanet();
 static void handleModeDice();
 static void handleModeSettings();
@@ -1315,7 +1346,7 @@ static void deleteBookMetadata(const String& path) {
   String key = prefKeyForBook(path);
   prefs.remove((key + "_p").c_str());
   prefs.remove((key + "_s").c_str());
-  prefs.remove((key + "_m").c_str());
+  prefs.remove((key + "_n").c_str());
   if (prefs.getString("stats_last", "") == path) prefs.remove("stats_last");
   prefs.remove(bmKeyFor(key).c_str());
   String cachePath = pageCachePathForBook(path);
@@ -1343,11 +1374,11 @@ static void migrateBookMetadata(const String& oldPath, const String& newPath) {
     prefs.putULong64((newKey + "_s").c_str(), stats);
     prefs.remove((oldKey + "_s").c_str());
   }
-  uint32_t furthest = prefs.getUInt((oldKey + "_m").c_str(), 0);
-  if (furthest != 0) {
-    prefs.putUInt((newKey + "_m").c_str(), furthest);
-    prefs.remove((oldKey + "_m").c_str());
+  if (prefs.getInt((oldKey + "_n").c_str(), 0) == 1) {
+    prefs.putInt((newKey + "_n").c_str(), 1);
+    prefs.remove((oldKey + "_n").c_str());
   }
+  renamePlanetSite(oldKey, newKey, bookDisplayName(newPath));
   if (prefs.getString("stats_last", "") == oldPath) prefs.putString("stats_last", newPath);
 
   uint8_t buf[1 + MAX_BOOKMARKS * 2] = {0};
@@ -4048,6 +4079,7 @@ static void doFactoryReset() {
 
   prefs.clear();
   g_pig = PigGame();
+  g_planet.head = PlanetHeader();
   FS.end();
   delay(100);
   FS.format();
@@ -4557,6 +4589,7 @@ static void restoreScreenAfterUpload() {
     g_serUp.screenShown = false;
     if (mode == MODE_READER) renderCurrentPage();
     else if (mode == MODE_TIMER) drawTimer(true);
+    else if (mode == MODE_BUILD) drawBuild();
     else drawLibrary();
   }
 }
@@ -5122,7 +5155,7 @@ static void drawSleepScreen() {
   beginPageCanvas();
 
   if (prefs.getInt("cfg_planet", 0) == 1) {
-    drawPlanetView(true);
+    drawPlanetLockScreen();
     display.update();
     return;
   }
@@ -5164,14 +5197,14 @@ static void goToSleep() {
     saveProgressThrottled(true);
     savePageOffsetCacheForBook(g_reader.currentBookPath, g_reader.file.size());
     g_reader.pageIndex = tmpPage;
-  } else if (mode == MODE_READER) {
+  } else if (mode == MODE_READER || (mode == MODE_BUILD && g_build.inReader)) {
     saveProgressThrottled(true);
     savePageOffsetCacheForBook(g_reader.currentBookPath, g_reader.file.size());
   }
 
   delay(50);
 
-  bool wasReading = (mode == MODE_READER || mode == MODE_BM_PREVIEW) && g_reader.currentBookPath.length() > 0;
+  bool wasReading = (mode == MODE_READER || mode == MODE_BM_PREVIEW || (mode == MODE_BUILD && g_build.inReader)) && g_reader.currentBookPath.length() > 0;
   syncWakeState(wasReading);
   savePig();
   if (mode == MODE_PIG && g_pig.phase == PIG_PLAY) prefs.putInt("wake_mode", 3);
@@ -5908,7 +5941,7 @@ static void statsFlush() {
       total.seconds += secs;
       if (g_stats.finished && !book.finished) {
         book.finished = true;
-        total.finished++;
+        if (planetCounts(g_reader.currentBookKey, g_reader.file.size())) total.finished++;
       }
       saveBookStats(g_reader.currentBookKey, book);
       prefs.putBytes("stats_all", &total, sizeof(total));
@@ -5917,7 +5950,7 @@ static void statsFlush() {
       prefs.putString("stats_last", g_reader.currentBookPath);
     }
     prefs.putUInt("stats_pos", g_stats.pageOffset);
-    savePlanet();
+    updatePlanet();
   }
   g_stats = StatsState();
 }
@@ -6272,47 +6305,123 @@ static void handleModePig() {
 
 // ============================================================================
 //  Reading planet (artwork and idea: github.com/philippheldt/feedbackplanet)
-//  Every book gets its own planet. It is built up with the reading progress:
-//  buildings in five stages, trees, bushes and things in the sky. Longer books
-//  have more building sites.
-//  - short = turn, double = statistics, long = use as lock screen (on/off)
+//  One planet for everything that was read, one building site per book. A site
+//  grows with the reading progress: a building in five stages, trees, a bush.
+//  The reader picks each of them from three proposals, right while reading.
+//  - short = turn, double = statistics (or choose what is still open),
+//    long = use as lock screen (on/off)
 // ============================================================================
-
-// Called while the book is still open; statsFlush() has saved its statistics.
-static void savePlanet() {
-  uint32_t size = g_reader.file ? (uint32_t)g_reader.file.size() : 0;
-  if (size == 0) return;
-
-  String maxKey = g_reader.currentBookKey + "_m";
-  uint32_t furthest = prefs.getUInt(maxKey.c_str(), 0);
-  uint32_t now = max(g_stats.furthest, g_stats.pageOffset);
-  if (now > furthest) {
-    furthest = now;
-    prefs.putUInt(maxKey.c_str(), furthest);
+static void loadPlanet() {
+  if (g_planet.loaded) return;
+  g_planet.loaded = true;
+  // Left over from the first version, which had one planet per book
+  if (prefs.isKey("planet")) {
+    prefs.remove("planet");
+    prefs.remove("planet_t");
+    prefs.remove("planet_id");
+    prefs.remove("planet_n");
   }
-  if (furthest > size) furthest = size;
-
-  BookStats book = loadBookStats(g_reader.currentBookKey);
-  String title = bookDisplayName(g_reader.currentBookPath);
-  PlanetData planet;
-  planet.seed = fnv1a32(title.c_str());
-  planet.seconds = book.seconds;
-  planet.finished = book.finished ? 1 : 0;
-  planet.permille = book.finished ? 1000 : (uint16_t)((uint64_t)furthest * 1000 / size);
-  planet.sites = constrain((int)(size / PLANET_BYTES_PER_SITE) + 2, PLANET_MIN_SITES, PLANET_MAX_SITES);
-  if (!book.finished && book.seconds >= STATS_MIN_ESTIMATE_S && book.bytes > 0) {
-    planet.secondsLeft = max((uint32_t)1, (uint32_t)((uint64_t)(size - furthest) * book.seconds / book.bytes));
+  if (!FS.exists(PLANET_FILE)) return;
+  File f = FS.open(PLANET_FILE, "r");
+  if (!f) return;
+  PlanetHeader head;
+  size_t bytes = 0;
+  bool ok = f.read((uint8_t*)&head, sizeof(head)) == sizeof(head) &&
+            head.magic == PlanetHeader().magic && head.count <= PLANET_MAX_SITES;
+  if (ok) {
+    bytes = head.count * sizeof(PlanetSite);
+    ok = bytes == 0 || (size_t)f.read((uint8_t*)g_planet.sites, bytes) == bytes;
   }
-  prefs.putBytes("planet", &planet, sizeof(planet));
-  if (prefs.getString("planet_t", "") != title) prefs.putString("planet_t", title);
+  f.close();
+  if (!ok) return;
+  if (head.last >= head.count) head.last = 0;
+  for (int i = 0; i < head.count; i++) {
+    PlanetSite& site = g_planet.sites[i];
+    site.title[sizeof(site.title) - 1] = 0;
+    site.permille = min(site.permille, (uint16_t)1000);
+    if (site.building >= PLANET_BUILDINGS) site.building = PLANET_OPEN;
+    for (int k = 0; k < 4; k++) {
+      if (site.green[k] >= (k == UNIT_BUSH ? PLANET_BUSHES : PLANET_TREES)) site.green[k] = PLANET_OPEN;
+    }
+  }
+  g_planet.head = head;
 }
 
-static PlanetData loadPlanet() {
-  PlanetData planet;
-  if (!prefs.isKey("planet")) return planet;
-  if (prefs.getBytes("planet", &planet, sizeof(planet)) != sizeof(planet) ||
-      planet.sites > PLANET_MAX_SITES || planet.permille > 1000) return PlanetData();
-  return planet;
+// Written to a second file first, so that an empty battery can't destroy the planet.
+static void savePlanet() {
+  File f = FS.open("/planet.tmp", "w");
+  if (!f) return;
+  size_t bytes = g_planet.head.count * sizeof(PlanetSite);
+  bool ok = f.write((const uint8_t*)&g_planet.head, sizeof(PlanetHeader)) == sizeof(PlanetHeader) &&
+            (bytes == 0 || f.write((const uint8_t*)g_planet.sites, bytes) == bytes);
+  f.close();
+  if (ok) FS.rename("/planet.tmp", PLANET_FILE);
+  else FS.remove("/planet.tmp");
+}
+
+static uint32_t planetBookHash(const String& bookKey) {
+  return (uint32_t)strtoul(bookKey.c_str() + 2, nullptr, 16);   // "b_xxxxxxxx"
+}
+
+static int findPlanetSite(const String& bookKey) {
+  loadPlanet();
+  if (bookKey.length() == 0) return -1;
+  uint32_t book = planetBookHash(bookKey);
+  for (int i = 0; i < g_planet.head.count; i++) {
+    if (g_planet.sites[i].book == book) return i;
+  }
+  return -1;
+}
+
+static void setPlanetTitle(PlanetSite& site, const String& title) {
+  String text = title.substring(0, sizeof(site.title) - 1);
+  text = text.substring(0, utf8CompletePrefixLen(text));
+  memset(site.title, 0, sizeof(site.title));
+  memcpy(site.title, text.c_str(), text.length());
+}
+
+static void renamePlanetSite(const String& oldKey, const String& newKey, const String& title) {
+  int i = findPlanetSite(oldKey);
+  if (i < 0) return;
+  g_planet.sites[i].book = planetBookHash(newKey);
+  setPlanetTitle(g_planet.sites[i], title);
+  savePlanet();
+}
+
+// Articles and texts the reader has excluded don't count as books.
+static bool planetCounts(const String& bookKey, uint32_t size) {
+  return size >= PLANET_MIN_BOOK_BYTES && prefs.getInt((bookKey + "_n").c_str(), 0) != 1;
+}
+
+// Called by statsFlush() while the book is still open.
+static void updatePlanet() {
+  uint32_t size = g_reader.file ? (uint32_t)g_reader.file.size() : 0;
+  if (!planetCounts(g_reader.currentBookKey, size)) return;
+
+  BookStats book = loadBookStats(g_reader.currentBookKey);
+  int i = findPlanetSite(g_reader.currentBookKey);
+  bool changed = false;
+  if (i < 0) {
+    if (book.bytes < PLANET_MIN_READ_BYTES || g_planet.head.count >= PLANET_MAX_SITES) return;
+    i = g_planet.head.count++;
+    g_planet.sites[i] = PlanetSite();
+    g_planet.sites[i].book = planetBookHash(g_reader.currentBookKey);
+    setPlanetTitle(g_planet.sites[i], bookDisplayName(g_reader.currentBookPath));
+    changed = true;
+  }
+
+  PlanetSite& site = g_planet.sites[i];
+  uint32_t furthest = min(g_stats.furthest, size);
+  uint16_t permille = book.finished ? 1000 : (uint16_t)min((uint64_t)999, (uint64_t)furthest * 1000 / size);
+  if (permille > site.permille) {
+    site.permille = permille;
+    changed = true;
+  }
+  if (g_planet.head.last != i) {
+    g_planet.head.last = i;
+    changed = true;
+  }
+  if (changed) savePlanet();
 }
 
 static uint32_t planetHash(uint32_t seed, uint32_t n) {
@@ -6323,19 +6432,6 @@ static uint32_t planetHash(uint32_t seed, uint32_t n) {
   return h;
 }
 
-// Which building stands on which site: a shuffle that depends on the book.
-static int planetBuilding(uint32_t seed, int site) {
-  uint8_t order[PLANET_BUILDINGS];
-  for (int i = 0; i < PLANET_BUILDINGS; i++) order[i] = i;
-  for (int i = PLANET_BUILDINGS - 1; i > 0; i--) {
-    int k = planetHash(seed, i) % (i + 1);
-    uint8_t t = order[i];
-    order[i] = order[k];
-    order[k] = t;
-  }
-  return order[site];
-}
-
 // Unit u of a site: building stages alternate with greenery.
 static PlanetUnit planetUnitType(int u) {
   static const PlanetUnit types[PLANET_UNITS_PER_SITE] = {UNIT_STAGE, UNIT_BUSH, UNIT_STAGE, UNIT_TREE_LEFT, UNIT_STAGE,
@@ -6343,48 +6439,30 @@ static PlanetUnit planetUnitType(int u) {
   return types[u];
 }
 
-// The sites are built in a wave: a new one starts while others still grow.
-static PlanetBuild planetBuild(const PlanetData& planet) {
-  PlanetBuild build;
-  build.total = planet.sites * PLANET_UNITS_PER_SITE;
-  int target = (int)((uint32_t)build.total * planet.permille / 1000);
-  if (planet.permille > 0 && target == 0) target = 1;   // something to see right away
-  for (; build.done < target; build.done++) {
-    int best = -1, bestKey = 0;
-    for (int i = 0; i < planet.sites; i++) {
-      if (build.units[i] >= PLANET_UNITS_PER_SITE) continue;
-      int key = build.units[i] * 2 + i * 8;
-      if (best < 0 || key < bestKey) { best = i; bestKey = key; }
-    }
-    build.units[best]++;
-    build.lastSite = best;
-  }
-  return build;
+// The first unit is there from the start, the last one when the book is finished.
+static int planetUnits(const PlanetSite& site) {
+  return 1 + (int)site.permille * (PLANET_UNITS_PER_SITE - 1) / 1000;
 }
 
-// The site to look at: the newest one, or a neighbour if there is more to see.
-static int planetBestView(const PlanetData& planet, const PlanetBuild& build) {
-  if (planet.sites == 0) return 0;
-  int best = build.lastSite, bestScore = -1;
-  static const int offsets[] = {0, -1, 1};
-  for (int offset : offsets) {
-    int site = (build.lastSite + offset + planet.sites) % planet.sites;
-    int score = 2 * build.units[site] + build.units[(site + 1) % planet.sites] +
-                build.units[(site + planet.sites - 1) % planet.sites];
-    if (score > bestScore) { best = site; bestScore = score; }
-  }
-  return best;
-}
-
-static int planetStage(int units) {
+static int planetStage(const PlanetSite& site) {
   int stage = 0;
-  for (int u = 0; u < units; u++) if (planetUnitType(u) == UNIT_STAGE) stage++;
+  for (int u = 0; u < planetUnits(site); u++) if (planetUnitType(u) == UNIT_STAGE) stage++;
   return stage;
 }
 
-static bool planetHas(int units, PlanetUnit type) {
-  for (int u = 0; u < units; u++) if (planetUnitType(u) == type) return true;
-  return false;
+// The next thing the reader can choose for this site, -1 if there is none.
+static int planetOpenSlot(const PlanetSite& site, uint8_t skipped) {
+  if (site.building == PLANET_OPEN) return (skipped & (1 << UNIT_STAGE)) ? -1 : UNIT_STAGE;
+  for (int u = 0; u < planetUnits(site); u++) {
+    int type = planetUnitType(u);
+    if (type != UNIT_STAGE && site.green[type] == PLANET_OPEN && !(skipped & (1 << type))) return type;
+  }
+  return -1;
+}
+
+static String planetOptionName(int slot, int option) {
+  if (slot == UNIT_STAGE) return PLANET_BUILDING_NAMES[option];
+  return slot == UNIT_BUSH ? PLANET_BUSH_NAMES[option] : PLANET_TREE_NAMES[option];
 }
 
 static void drawPlanetSprite(int index, int cx, int cy) {
@@ -6404,8 +6482,7 @@ static void drawPlanetSprite(int index, int cx, int cy) {
   }
 }
 
-static void drawPlanetTree(const PlanetData& planet, int site, int which, int angle, int cx, int cy) {
-  int tree = planetHash(planet.seed, 100 + site * 3 + which) % PLANET_TREES;
+static void drawPlanetTree(int tree, int angle, int cx, int cy) {
   for (int i = 0; i < PLANET_TREE_ANGLE_COUNT; i++) {
     if (PLANET_TREE_ANGLES[i] == angle) {
       drawPlanetSprite(PLANET_TREES_AT + tree * PLANET_TREE_ANGLE_COUNT + i, cx, cy);
@@ -6414,65 +6491,72 @@ static void drawPlanetTree(const PlanetData& planet, int site, int which, int an
   }
 }
 
-static void drawPlanetSky(const PlanetData& planet) {
-  // One new thing for every fifth of the book.
-  static const int16_t skyPos[5][3] = {{28, 22, 150}, {196, 30, 300}, {66, 17, 500}, {226, 16, 700}, {172, 12, 850}};
-  static const uint8_t skySprite[5] = {0, 1, 2, 3, 4};
-  if (planet.permille >= 400) {
-    static const uint8_t stars[][2] = {{8, 8}, {45, 38}, {92, 28}, {104, 6}, {150, 24}, {160, 42}, {204, 8}, {240, 40}, {14, 48}, {83, 4}};
-    int n = min(10, (planet.permille - 400) / 50);
-    for (int i = 0; i < n; i++) {
-      gfx.drawPixel(stars[i][0], stars[i][1], 1);
-      if (i % 2 == 0) {
-        gfx.drawFastHLine(stars[i][0] - 1, stars[i][1], 3, 1);
-        gfx.drawFastVLine(stars[i][0], stars[i][1] - 1, 3, 1);
-      }
-    }
+// The sky fills up with everything that was built so far, one star per finished book.
+static void drawPlanetSky() {
+  static const int16_t skyPos[5][3] = {{28, 22, 2}, {196, 30, 6}, {66, 17, 12}, {226, 16, 20}, {172, 12, 30}};
+  static const uint8_t stars[][2] = {{104, 6}, {8, 8}, {150, 24}, {45, 38}, {204, 8}, {92, 28}, {160, 42}, {240, 40}, {14, 48}, {83, 4}};
+  int units = 0, finished = 0;
+  for (int i = 0; i < g_planet.head.count; i++) {
+    units += planetUnits(g_planet.sites[i]);
+    if (g_planet.sites[i].permille >= 1000) finished++;
+  }
+  for (int i = 0; i < min(finished, 10); i++) {
+    gfx.drawFastHLine(stars[i][0] - 1, stars[i][1], 3, 1);
+    gfx.drawFastVLine(stars[i][0], stars[i][1] - 1, 3, 1);
   }
   for (int i = 0; i < 5; i++) {
-    if (planet.permille >= skyPos[i][2]) drawPlanetSprite(PLANET_SKY_AT + skySprite[i], skyPos[i][0], skyPos[i][1]);
+    if (units >= skyPos[i][2]) drawPlanetSprite(PLANET_SKY_AT + i, skyPos[i][0], skyPos[i][1]);
   }
 }
 
-static void drawPlanetScene(const PlanetData& planet, const PlanetBuild& build, int site) {
+// Site without a building yet: a sign with a question mark.
+static void drawPlanetSign(int angle, int cx, int cy) {
+  float a = angle * PI / 180.0f;
+  int x = cx + (int)roundf(PLANET_RADIUS * sinf(a));
+  int y = cy - (int)roundf(PLANET_RADIUS * cosf(a));
+  gfx.fillRect(x - 1, y - 12, 3, 16, 1);
+  gfx.fillRoundRect(x - 11, y - 32, 23, 21, 3, 1);
+  gfx.fillRoundRect(x - 9, y - 30, 19, 17, 2, 0);
+  u8g2.setFont(u8g2_font_helvB12_te);
+  u8g2.setCursor(x - u8g2.getUTF8Width("?") / 2, y - 15);
+  u8g2.print("?");
+}
+
+static void drawPlanetScene(int center) {
   const int cx = SCREEN_W / 2;
   const int cy = PLANET_TOP + PLANET_RADIUS;
-  drawPlanetSky(planet);
-
-  if (planet.sites > 0) {
-    int at[3];
-    for (int k = 0; k < 3; k++) at[k] = (site + k - 1 + planet.sites) % planet.sites;
-    int before = (site - 2 + planet.sites) % planet.sites;
-
-    // Back to front: trees, buildings, trees between the sites, bushes
-    for (int k = 0; k < 3; k++) {
-      int angle = (k - 1) * PLANET_STEP;
-      if (planetHas(build.units[at[k]], UNIT_TREE_LEFT)) drawPlanetTree(planet, at[k], 0, angle - 9, cx, cy);
-      if (planetHas(build.units[at[k]], UNIT_TREE_RIGHT)) drawPlanetTree(planet, at[k], 1, angle + 9, cx, cy);
-    }
-    for (int k = 0; k < 3; k++) {
-      int stage = planetStage(build.units[at[k]]);
-      if (stage > 0) drawPlanetSprite(planetBuilding(planet.seed, at[k]) * 15 + (stage - 1) * 3 + k, cx, cy);
-    }
-    if (planetHas(build.units[before], UNIT_TREE_BETWEEN)) drawPlanetTree(planet, before, 2, -39, cx, cy);
-    for (int k = 0; k < 3; k++) {
-      if (planetHas(build.units[at[k]], UNIT_TREE_BETWEEN)) {
-        drawPlanetTree(planet, at[k], 2, (k - 1) * PLANET_STEP + 13, cx, cy);
-      }
-    }
+  // Always one free plot for the next book
+  const int ring = max(PLANET_MIN_RING, g_planet.head.count + 1);
+  // Sites from two left to one right of the centre; nullptr = free plot
+  const PlanetSite* at[4];
+  for (int k = 0; k < 4; k++) {
+    int i = (center + k - 2 + ring) % ring;
+    at[k] = i < g_planet.head.count ? &g_planet.sites[i] : nullptr;
   }
+  auto green = [&](int k, PlanetUnit type) -> int {
+    if (!at[k] || at[k]->green[type] == PLANET_OPEN) return -1;
+    return at[k]->green[type];
+  };
 
+  drawPlanetSky();
+  // Back to front: trees, buildings, trees between the sites, planet, bushes
+  for (int k = 1; k < 4; k++) {
+    int angle = (k - 2) * PLANET_STEP;
+    if (green(k, UNIT_TREE_LEFT) >= 0) drawPlanetTree(green(k, UNIT_TREE_LEFT), angle - 9, cx, cy);
+    if (green(k, UNIT_TREE_RIGHT) >= 0) drawPlanetTree(green(k, UNIT_TREE_RIGHT), angle + 9, cx, cy);
+  }
+  for (int k = 1; k < 4; k++) {
+    if (!at[k]) continue;
+    if (at[k]->building == PLANET_OPEN) drawPlanetSign((k - 2) * PLANET_STEP, cx, cy);
+    else drawPlanetSprite(at[k]->building * 15 + (planetStage(*at[k]) - 1) * 3 + k - 1, cx, cy);
+  }
+  for (int k = 0; k < 4; k++) {
+    if (green(k, UNIT_TREE_BETWEEN) >= 0) drawPlanetTree(green(k, UNIT_TREE_BETWEEN), (k - 2) * PLANET_STEP + 13, cx, cy);
+  }
   gfx.fillCircle(cx, cy, PLANET_RADIUS, 1);
   gfx.fillCircle(cx, cy, PLANET_RADIUS - 3, 0);
-
-  // Bushes grow in front of the horizon
-  if (planet.sites > 0) {
-    for (int k = 0; k < 3; k++) {
-      int i = (site + k - 1 + planet.sites) % planet.sites;
-      if (planetHas(build.units[i], UNIT_BUSH)) {
-        drawPlanetSprite(PLANET_BUSHES_AT + planetHash(planet.seed, 200 + i) % PLANET_BUSHES * 3 + k, cx, cy);
-      }
-    }
+  for (int k = 1; k < 4; k++) {
+    if (green(k, UNIT_BUSH) >= 0) drawPlanetSprite(PLANET_BUSHES_AT + green(k, UNIT_BUSH) * 3 + k - 1, cx, cy);
   }
 }
 
@@ -6488,103 +6572,265 @@ static void drawPlanetText(const uint8_t* font, const String& textIn, int baseli
   u8g2.print(text.c_str());
 }
 
-static String planetSiteLabel(const PlanetData& planet, const PlanetBuild& build, int site) {
-  int stage = planetStage(build.units[site]);
-  if (stage == 0) return "Hier ist noch Platz";
-  String name = PLANET_BUILDING_NAMES[planetBuilding(planet.seed, site)];
-  return stage >= 5 ? name + ", fertig" : name + ", Stufe " + String(stage) + " von 5";
+static String planetSiteLabel(const PlanetSite& site) {
+  if (site.building == PLANET_OPEN) return "Such dir aus, was hier entsteht!";
+  String name = PLANET_BUILDING_NAMES[site.building];
+  if (site.permille >= 1000) return name + ", fertig gebaut";
+  return name + ", " + String((int)site.permille / 10) + "% gelesen";
 }
 
-static void drawPlanetView(bool lockScreen) {
-  PlanetData planet = loadPlanet();
-  PlanetBuild build = planetBuild(planet);
-  int site = lockScreen ? planetBestView(planet, build) : g_planetSite;
-  if (planet.sites > 0) site %= planet.sites;
-  drawPlanetScene(planet, build, site);
-
-  String title = planet.sites > 0 ? prefs.getString("planet_t", "") : String("Noch unbewohnt");
+// news replaces the description of the site
+static void drawPlanetView(int center, const String& news, const char* legend) {
+  drawPlanetScene(center);
+  bool vacant = center >= g_planet.head.count;
+  String title = vacant ? String("Freier Bauplatz") : String(g_planet.sites[center].title);
+  String line = vacant ? (g_planet.head.count == 0 ? String("Lies ein Buch, dann wächst hier etwas.")
+                                                 : String("Platz für dein nächstes Buch"))
+                     : planetSiteLabel(g_planet.sites[center]);
+  if (news.length() > 0) line = news;
   drawPlanetText(u8g2_font_helvB08_te, title, 98, 190);
-
-  if (lockScreen) {
-    updateBatteryCached(false);
-    int pct = planet.permille / 10;
-    String line = planet.sites > 0 ? String(pct) + "% gelesen" : String("PALA");
-    if (g_battery.valid) {
-      line += g_battery.pctShown < 10 ? String("   Bitte laden! ") : String("   Akku ");
-      line += String(g_battery.pctShown) + "%";
-    }
-    drawPlanetText(u8g2_font_helvR08_te, line, 113, 210);
-    return;
-  }
-
-  String line;
-  if (planet.sites == 0) line = "Lies ein Buch, dann wächst hier etwas.";
-  else if (g_planetNews.length() > 0) line = g_planetNews;
-  else if (g_planetTurned) line = planetSiteLabel(planet, build, site);
-  else if (planet.finished) line = "Fertig gebaut in " + statsDuration(planet.seconds) + "!";
-  else {
-    line = String(planet.permille / 10) + "% gelesen";
-    if (planet.secondsLeft > 0) line += ", noch ca. " + statsDuration(planet.secondsLeft);
-  }
   drawPlanetText(u8g2_font_helvR08_te, line, 110, 220);
+  drawPlanetText(u8g2_font_5x7_tf, legend, SCREEN_H - 2, 240);
+}
 
-  drawPlanetText(u8g2_font_5x7_tf, "1x: drehen   2x: Zahlen   halten: Lockscreen", SCREEN_H - 2, 240);
+// Shows the site of the last read book.
+static void drawPlanetLockScreen() {
+  loadPlanet();
+  updateBatteryCached(false);
+  drawPlanetScene(g_planet.head.last);
+  bool empty = g_planet.head.count == 0;
+  const PlanetSite& site = g_planet.sites[g_planet.head.last];
+  String line = empty ? String("PALA") : String((int)site.permille / 10) + "% gelesen";
+  if (g_battery.valid) {
+    line += g_battery.pctShown < 10 ? String("   Bitte laden! ") : String("   Akku ");
+    line += String(g_battery.pctShown) + "%";
+  }
+  drawPlanetText(u8g2_font_helvB08_te, empty ? String("Noch unbewohnt") : String(site.title), 98, 190);
+  drawPlanetText(u8g2_font_helvR08_te, line, 113, 210);
+}
+
+static bool planetSiteHasChoice(int i) {
+  return i < g_planet.head.count && planetOpenSlot(g_planet.sites[i], 0) >= 0;
 }
 
 static void drawPlanet() {
   prepareMenuFrame();
-  drawPlanetView(false);
+  drawPlanetView(g_planetSite, g_planetNews,
+                 planetSiteHasChoice(g_planetSite) ? "1x: drehen   2x: aussuchen   halten: Lockscreen"
+                                                   : "1x: drehen   2x: Zahlen   halten: Lockscreen");
   u8g2.setFont(MAIN_FONT);
   display.update();
 }
 
 static void enterPlanet() {
+  loadPlanet();
   mode = MODE_PLANET;
-  PlanetData planet = loadPlanet();
-  PlanetBuild build = planetBuild(planet);
-  g_planetSite = planetBestView(planet, build);
-  g_planetTurned = false;
+  g_planetSite = g_planet.head.last;
   g_planetNews = "";
-
-  // Show what was built since the last visit.
-  uint32_t seenSeed = prefs.getUInt("planet_id", 0);
-  int seen = prefs.getInt("planet_n", 0);
-  if (planet.sites > 0 && (planet.seed != seenSeed || build.done > seen)) {
-    int fresh = planet.seed != seenSeed ? build.done : build.done - seen;
-    int units = build.units[build.lastSite];
-    if (planet.finished) {
-      g_planetNews = "Geschafft! Dein Planet ist fertig.";
-    } else if (planet.seed != seenSeed) {
-      g_planetNews = "Ein neuer Planet entsteht!";
-    } else if (units > 0) {
-      PlanetUnit type = planetUnitType(units - 1);
-      g_planetNews = type == UNIT_STAGE ? "Neu: " + planetSiteLabel(planet, build, build.lastSite)
-                   : String(type == UNIT_BUSH ? "Neu: ein Busch" : "Neu: ein Baum");
-      if (fresh > 1) g_planetNews += " (+" + String(fresh - 1) + ")";
-    }
-    prefs.putUInt("planet_id", planet.seed);
-    prefs.putInt("planet_n", build.done);
-  }
   drawPlanet();
 }
 
 static void handleModePlanet() {
   if (btns.shortClick) {
-    PlanetData planet = loadPlanet();
-    if (planet.sites == 0) return;
+    if (g_planet.head.count == 0) return;
     g_planetNews = "";
-    g_planetTurned = true;
-    g_planetSite = (g_planetSite + 1) % planet.sites;
+    g_planetSite = (g_planetSite + 1) % (g_planet.head.count + 1);
     drawPlanet();
   } else if (btns.doubleClick) {
     g_planetNews = "";
-    mode = MODE_STATS;
-    drawStats();
+    if (planetSiteHasChoice(g_planetSite)) {
+      g_build = BuildState();
+      g_build.site = g_planetSite;
+      mode = MODE_BUILD;
+      buildNext();
+    } else {
+      mode = MODE_STATS;
+      drawStats();
+    }
   } else if (btns.longClick) {
     bool on = prefs.getInt("cfg_planet", 0) != 1;
     prefs.putInt("cfg_planet", on ? 1 : 0);
     g_planetNews = on ? "Lockscreen ist an" : "Lockscreen ist aus";
     drawPlanet();
+  }
+}
+
+// ---- Building: choices and news --------------------------------------------
+
+// Called after turning a page. Returns true if the planet took over the screen.
+static bool planetInterrupt(bool atEnd) {
+  int i = findPlanetSite(g_reader.currentBookKey);
+  if (i < 0 || g_planet.sites[i].shown >= planetUnits(g_planet.sites[i])) return false;
+  g_build = BuildState();
+  g_build.site = i;
+  g_build.inReader = true;
+  g_build.atEnd = atEnd;
+  mode = MODE_BUILD;
+  buildNext();
+  return true;
+}
+
+// Three proposals that stay the same until the choice is made. Buildings the
+// planet doesn't have yet come first.
+static void makeBuildOffers() {
+  const PlanetSite& site = g_planet.sites[g_build.site];
+  int count = g_build.slot == UNIT_STAGE ? PLANET_BUILDINGS : g_build.slot == UNIT_BUSH ? PLANET_BUSHES : PLANET_TREES;
+  uint8_t used[PLANET_BUILDINGS] = {0};
+  if (g_build.slot == UNIT_STAGE) {
+    for (int i = 0; i < g_planet.head.count; i++) {
+      uint8_t b = g_planet.sites[i].building;
+      if (b != PLANET_OPEN && used[b] < 200) used[b]++;
+    }
+  }
+  for (int k = 0; k < 3; k++) {
+    int best = -1;
+    uint32_t bestKey = 0;
+    for (int i = 0; i < count; i++) {
+      if ((k > 0 && g_build.offers[0] == i) || (k > 1 && g_build.offers[1] == i)) continue;
+      uint32_t key = ((uint32_t)used[i] << 24) | (planetHash(site.book, g_build.slot * 50 + i) >> 8);
+      if (best < 0 || key < bestKey) { best = i; bestKey = key; }
+    }
+    g_build.offers[k] = best;
+  }
+}
+
+static void drawBuildChoice() {
+  const bool house = g_build.slot == UNIT_STAGE;
+  const int cardW = 82;
+  const int base = house ? 94 : 84;
+  prepareMenuFrame();
+  int top = drawSectionHeader(house ? "Neuer Bauplatz!"
+                              : g_build.slot == UNIT_BUSH ? "Was wächst am Boden?" : "Welcher Baum?", true) - UI_HEADER_GAP - 8;
+  if (!house) top = max(top, base - 50);
+  const int cy = base + PLANET_RADIUS;
+  for (int k = 0; k < 3; k++) {
+    int cx = 2 + k * cardW + cardW / 2;
+    int option = g_build.offers[k];
+    if (house) drawPlanetSprite(option * 15 + 4 * 3 + 1, cx, cy);
+    else if (g_build.slot == UNIT_BUSH) drawPlanetSprite(PLANET_BUSHES_AT + option * 3 + 1, cx + PLANET_BUSH_SHIFT, cy);
+    else drawPlanetTree(option, 0, cx, cy);
+  }
+  // Foundations reach into the planet: cut them off at the ground
+  gfx.fillRect(0, base, SCREEN_W, SCREEN_H - base, 0);
+  for (int k = 0; k < 3; k++) gfx.drawFastHLine(2 + k * cardW + 6, base, cardW - 12, 1);
+
+  int x = 2 + g_build.option * cardW;
+  gfx.drawRoundRect(x, top, cardW, base + 4 - top, 5, 1);
+  gfx.drawRoundRect(x + 1, top + 1, cardW - 2, base + 2 - top, 4, 1);
+
+  String name = planetOptionName(g_build.slot, g_build.offers[g_build.option]);
+  u8g2.setFont(u8g2_font_helvB08_te);
+  int w = u8g2.getUTF8Width(name.c_str());
+  u8g2.setCursor(constrain(x + (cardW - w) / 2, 2, SCREEN_W - 2 - w), base + 15);
+  u8g2.print(name.c_str());
+  drawCenteredText(u8g2_font_5x7_tf, house ? "1x: weiter  2x: bauen  halten: kein Bauplatz"
+                                           : "1x: weiter  2x: pflanzen  3x: später", SCREEN_H - 2);
+}
+
+static String buildNews() {
+  const PlanetSite& site = g_planet.sites[g_build.site];
+  int units = planetUnits(site);
+  String name = PLANET_BUILDING_NAMES[site.building];
+  if (units >= PLANET_UNITS_PER_SITE) return "Geschafft! Fertig: " + name;
+  if (site.shown == 0) return "Baubeginn: " + name;
+  PlanetUnit type = planetUnitType(units - 1);
+  if (type == UNIT_STAGE) return name + ": Stufe " + String(planetStage(site)) + " von 5";
+  return "Neu: " + planetOptionName(type, site.green[type]) + ", " + String((int)site.permille / 10) + "% gelesen";
+}
+
+static void drawBuild() {
+  if (g_build.choosing) {
+    drawBuildChoice();
+  } else {
+    prepareMenuFrame();
+    drawPlanetView(g_build.site, buildNews(), "1x: weiterlesen");
+  }
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+static void leaveBuild() {
+  if (!g_build.inReader) {
+    mode = MODE_PLANET;
+    drawPlanet();
+    return;
+  }
+  if (g_build.site < g_planet.head.count) {
+    PlanetSite& site = g_planet.sites[g_build.site];
+    site.shown = planetUnits(site);
+    savePlanet();
+  }
+  mode = MODE_READER;
+  if (g_build.atEnd) {
+    finishBookDialog();
+  } else {
+    g_reader.pageTurnsSinceFull = FULL_REFRESH_EVERY_N_PAGES;
+    renderCurrentPage();
+  }
+}
+
+// Next open choice; after that the planet with the news (only while reading).
+static void buildNext() {
+  int slot = planetOpenSlot(g_planet.sites[g_build.site], g_build.skipped);
+  g_build.choosing = slot >= 0;
+  if (g_build.choosing) {
+    g_build.slot = slot;
+    g_build.option = 0;
+    makeBuildOffers();
+  } else if (!g_build.inReader || g_build.skipped != 0) {
+    leaveBuild();
+    return;
+  }
+  drawBuild();
+}
+
+// Triple click: decide later. The choice comes back with the next progress and
+// is always available in the app.
+static void buildLater() {
+  if (!g_build.choosing) {
+    leaveBuild();
+    return;
+  }
+  g_build.skipped |= 1 << g_build.slot;
+  buildNext();
+}
+
+static void removePlanetSite(int i) {
+  for (int k = i; k + 1 < g_planet.head.count; k++) g_planet.sites[k] = g_planet.sites[k + 1];
+  g_planet.head.count--;
+  if (g_planet.head.last >= i && g_planet.head.last > 0) g_planet.head.last--;
+  if (g_planetSite >= i && g_planetSite > 0) g_planetSite--;
+  savePlanet();
+}
+
+static void handleModeBuild() {
+  if (!g_build.choosing) {
+    if (btns.shortClick || btns.doubleClick || btns.longClick) leaveBuild();
+    return;
+  }
+  if (btns.shortClick) {
+    g_build.option = (g_build.option + 1) % 3;
+    drawBuild();
+  } else if (btns.doubleClick) {
+    PlanetSite& site = g_planet.sites[g_build.site];
+    uint8_t choice = g_build.offers[g_build.option];
+    if (g_build.slot == UNIT_STAGE) site.building = choice;
+    else site.green[g_build.slot] = choice;
+    savePlanet();
+    buildNext();
+  } else if (btns.longClick && g_build.slot == UNIT_STAGE) {
+    // For reading plans and the like
+    if (runChoiceDialog("Kein Bauplatz?", g_planet.sites[g_build.site].title, "Dieser Text z\xC3\xA4hlt dann nicht mit.",
+                        "Kein Bauplatz", "Zur\xC3\xBC" "ck")) {
+      char key[16];
+      snprintf(key, sizeof(key), "b_%08lx_n", (unsigned long)g_planet.sites[g_build.site].book);
+      prefs.putInt(key, 1);
+      removePlanetSite(g_build.site);
+      g_build.site = PLANET_MAX_SITES;   // gone
+      leaveBuild();
+    } else {
+      drawBuild();
+    }
   }
 }
 
@@ -6615,6 +6861,21 @@ static void handleModeList() {
     mode = MODE_LIBRARY;
     drawLibrary();
     return;
+  }
+}
+
+static void finishBookDialog() {
+  String finishedPath = g_reader.currentBookPath;
+  bool del = runChoiceDialog("Buch zu Ende gelesen", bookDisplayName(finishedPath),
+                             "Vom Pala l\xC3\xB6schen?", "L\xC3\xB6schen", "Behalten");
+  if (del) {
+    safeCloseCurrentBook();
+    deleteBookFile(finishedPath);
+    enterBooksList("");
+  } else {
+    // Back to the last page with a clean full refresh.
+    g_reader.pageTurnsSinceFull = FULL_REFRESH_EVERY_N_PAGES;
+    renderCurrentPage();
   }
 }
 
@@ -6653,18 +6914,8 @@ static void handleModeReader() {
 
     if (isAtEnd) {
       g_stats.finished = true;
-      String finishedPath = g_reader.currentBookPath;
-      bool del = runChoiceDialog("Buch zu Ende gelesen", bookDisplayName(finishedPath),
-                                 "Vom Pala l\xC3\xB6schen?", "L\xC3\xB6schen", "Behalten");
-      if (del) {
-        safeCloseCurrentBook();
-        deleteBookFile(finishedPath);
-        enterBooksList("");
-      } else {
-        // Back to the last page with a clean full refresh.
-        g_reader.pageTurnsSinceFull = FULL_REFRESH_EVERY_N_PAGES;
-        renderCurrentPage();
-      }
+      statsFlush();
+      if (!planetInterrupt(true)) finishBookDialog();
       return;
     }
 
@@ -6678,7 +6929,7 @@ static void handleModeReader() {
     if (g_reader.pageIndex != oldPage) {
       saveProgressThrottled(false);
       g_reader.pageTurnsSinceFull++;
-      renderCurrentPage();
+      if (!planetInterrupt(false)) renderCurrentPage();
     }
     return;
   }
@@ -6762,6 +7013,8 @@ void loop() {
       enterAppsList(LIB_ENTRY_TIMER);
     } else if (mode == MODE_DICE) {
       enterAppsList(LIB_ENTRY_DICE);
+    } else if (mode == MODE_BUILD) {
+      buildLater();
     } else if (mode == MODE_PLANET || mode == MODE_STATS) {
       enterAppsList(LIB_ENTRY_PLANET);
     } else if (mode == MODE_PIG) {
@@ -6790,6 +7043,7 @@ void loop() {
     case MODE_STATS:          handleModeStats(); break;
     case MODE_PIG:            handleModePig(); break;
     case MODE_PLANET:         handleModePlanet(); break;
+    case MODE_BUILD:          handleModeBuild(); break;
   }
 
   // Animate a too-long selected library title as a scrolling marquee.
