@@ -6726,18 +6726,13 @@ static void planetWorldBooks(int world, int& started, int& finished) {
 }
 
 // What makes you want to read on: "Noch 12 Seiten bis Stufe 3"
-static String planetNextStep(const PlanetSite& site, bool orDaily = false) {
+static String planetNextStep(const PlanetSite& site) {
   if (site.permille >= 1000 || site.sizeKb == 0 || g_planet.extra.pageBytes == 0) return "";
-  // On the lock screen the closer goal counts
-  const uint32_t todo = PLANET_DAY_PAGES - min(PLANET_DAY_PAGES, planetPagesToday());
   int units = 1 + (int)site.permille * (PLANET_UNITS_PER_SITE - 1) / 1000;
   int due = (units * 1000 + PLANET_UNITS_PER_SITE - 2) / (PLANET_UNITS_PER_SITE - 1);
   uint32_t bytes = (uint32_t)(due - site.permille) * site.sizeKb * 128 / 125;
   uint32_t pages = max((uint32_t)1, (bytes + g_planet.extra.pageBytes - 1) / g_planet.extra.pageBytes);
-  orDaily = orDaily && todo > 0 && todo < pages;
-  if (orDaily) pages = todo;
   String text = pages == 1 ? String("Noch 1 Seite ") : "Noch " + String(pages) + " Seiten ";
-  if (orDaily) return text + "bis zum Fund";
   if (units >= PLANET_UNITS_PER_SITE - 1) return text + "bis zum Einzug";
   PlanetUnit type = planetUnitType(units);
   if (type == UNIT_BUSH) return text + "bis zur Pflanze";
@@ -6968,6 +6963,21 @@ static void drawPlanetSky(int world, int style) {
   }
 }
 
+// White ball with an even 2 px outline. Two fillCircle() calls leave a line that
+// gets thicker and thinner on the way round.
+static void drawPlanetBall(int cx, int cy, int r) {
+  for (int y = max(0, cy - r); y < min(SCREEN_H, cy + r); y++) {
+    const float dy = y + 0.5f - cy;
+    const int outer = (int)roundf(sqrtf(max(0.0f, r * r - dy * dy)));
+    const float in = (r - 2) * (r - 2) - dy * dy;
+    gfx.drawFastHLine(cx - outer, y, 2 * outer, 1);
+    if (in > 0) {
+      const int inner = (int)roundf(sqrtf(in));
+      gfx.drawFastHLine(cx - inner, y, 2 * inner, 0);
+    }
+  }
+}
+
 // Hills behind the buildings
 static void drawPlanetHills(int style, int cx, int cy) {
   if (style != WORLD_WINTER && style != WORLD_DESERT) return;
@@ -6975,8 +6985,7 @@ static void drawPlanetHills(int style, int cx, int cy) {
   for (const auto& hill : hills) {
     int x, y;
     planetPoint(hill[0], 0, hill[2] - hill[1], cx, cy, x, y);
-    gfx.fillCircle(x, y, hill[1], 1);
-    gfx.fillCircle(x, y, hill[1] - 2, 0);
+    drawPlanetBall(x, y, hill[1]);
     if (style == WORLD_DESERT) {
       for (int k = 0; k < 40; k++) {
         uint32_t h = planetHash(hill[1] * 7 + hill[2], k);
@@ -7063,8 +7072,7 @@ static void drawPlanetScene(int center) {
   for (int k = 0; k < 4; k++) {
     if (green(k, UNIT_TREE_BETWEEN) >= 0) tree(k, UNIT_TREE_BETWEEN, (k - 2) * PLANET_STEP + 13);
   }
-  gfx.fillCircle(cx, cy, PLANET_RADIUS, 1);
-  gfx.fillCircle(cx, cy, PLANET_RADIUS - 3, 0);
+  drawPlanetBall(cx, cy, PLANET_RADIUS);
   drawPlanetGround(style, cx, cy);
   for (int k = 1; k < 4; k++) {
     if (green(k, UNIT_BUSH) >= 0) drawPlanetSprite(PLANET_BUSHES_AT + green(k, UNIT_BUSH) * 3 + k - 1, cx, cy);
@@ -7193,22 +7201,22 @@ static void drawPlanetAlbum() {
   drawCenteredText(u8g2_font_5x7_tf, "1x: weiter   3x: Apps", SCREEN_H - 1);
 }
 
-// Shows the site of the last read book.
+// The site of the last read book, with little more than its title.
 static void drawPlanetLockScreen() {
   decayPlanet();
   updateBatteryCached(false);
   drawPlanetScene(g_planet.head.last);
-  bool empty = g_planet.head.count == 0;
-  const PlanetSite& site = g_planet.sites[g_planet.head.last];
-  String line = empty ? String("PALA") : planetNextStep(site, true);
-  if (line.length() == 0) line = site.permille >= 1000 ? String("Zu Ende gelesen") : String((int)site.permille / 10) + "% gelesen";
-  if (!empty && site.damage > 0) line = "Baufällig, noch " + String(planetRepairPages(site)) + " Seiten";
-  if (g_battery.valid) {
-    line += g_battery.pctShown < 10 ? String("  Laden! ") : String("  Akku ");
-    line += String(g_battery.pctShown) + "%";
+  if (g_planet.head.count > 0) {
+    const PlanetSite& site = g_planet.sites[g_planet.head.last];
+    drawPlanetText(u8g2_font_helvB08_te, String(site.title), 100, 190);
+    const int w = 60, x = (SCREEN_W - w) / 2, done = w * site.permille / 1000;
+    if (site.permille < 1000) {
+      gfx.fillRect(x - 4, 105, w + 8, 8, 0);
+      gfx.drawFastHLine(x, 109, w, 1);
+      gfx.fillRect(x, 108, done, 3, 1);
+    }
   }
-  drawPlanetText(u8g2_font_helvB08_te, empty ? String("Noch unbewohnt") : String(site.title), 98, 190);
-  drawPlanetText(u8g2_font_helvR08_te, line, 113, 214);
+  if (g_battery.valid && g_battery.pctShown < 10) drawPlanetText(u8g2_font_helvR08_te, "Bitte laden", 121, 120);
 }
 
 static int planetShownWorld() {
@@ -7403,19 +7411,9 @@ static void drawPlanetFind() {
   const int find = x.news - 1;
   drawSectionHeader(find >= PLANET_FIND_LEGENDARY ? "Ein ganz seltener Fund!"
                     : find >= PLANET_FIND_RARE ? "Ein seltenes Fundstück!" : "Fundstück!", true);
-  // Twice the album size
-  PlanetSprite sp;
-  memcpy_P(&sp, &planetSprites[PLANET_FINDS_AT + PLANET_FINDS + find], sizeof(sp));
-  const int stride = (sp.w + 7) / 8;
-  const int left = 58 - sp.w, base = 98;
-  for (int py = 0; py < sp.h; py++) {
-    for (int px = 0; px < sp.w; px++) {
-      if (pgm_read_byte(planetSpriteData + sp.offset + py * stride + px / 8) & (0x80 >> (px % 8))) {
-        gfx.fillRect(left + 2 * px, base + 2 * (sp.dy + py), 2, 2, 1);
-      }
-    }
-  }
-  gfx.drawFastHLine(18, base + 1, 80, 1);
+  const int base = 98;
+  drawPlanetSprite(PLANET_FINDS_AT + 2 * PLANET_FINDS + find, 58, base);
+  gfx.fillRect(18, base, 80, 2, 1);
 
   int y = 50;
   auto row = [&](const uint8_t* font, const String& text, int step) {

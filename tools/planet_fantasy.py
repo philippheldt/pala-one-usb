@@ -15,91 +15,6 @@ def arc(x, y, r, a0, a1, n=20, ry=None):
             for i in range(n + 1)]
 
 
-def tree_house(a, n):
-    a.poly([(-13, B), (13, B), (8, 20), (9, 44), (-9, 44), (-8, 20)], BROWN)
-    if n == 1:
-        a.oval(0, 50, 20, 16, GREEN, O_GREEN)
-        return
-    a.oval(-26, 66 if n > 2 else 54, 20, 18, GREEN, O_GREEN)
-    a.oval(26, 66 if n > 2 else 54, 20, 18, GREEN, O_GREEN)
-    a.oval(0, 90 if n > 2 else 68, 25, 22, GREEN, O_GREEN)
-    if n >= 3:
-        a.box(-32, 42, 32, 48, PEACH, O_DARK, 4.5)
-    if n >= 4:
-        a.box(-20, 48, 20, 74, PEACH, O_DARK)
-        a.poly([(-27, 74), (27, 74), (0, 97)], RED, O_DARK)
-        a.box(-13, 54, -4, 66, WHITE, O_DARK, 3.5)
-        a.arch(9, 49, 11, 19, O_DARK)
-    if n >= 5:
-        for x in (20, 30):
-            a.line([(x, B), (x, 42)], O_DARK, 4)
-        for y in (4, 14, 24, 34):
-            a.line([(20, y), (30, y)], O_DARK, 3.5)
-
-
-def mushroom_house(a, n):
-    s = [.55, .8, 1, 1, 1][n - 1]
-    a.poly([(-22 * s, B), (22 * s, B), (17 * s, 46 * s), (-17 * s, 46 * s)], WHITE, O_DARK)
-    cap = arc(0, 42 * s, 46 * s, 0, 180, 24, 50 * s)
-    a.poly(cap, RED, O_DARK)
-    if n >= 2:
-        for x, y, r in ((-22, 60, 8), (4, 74, 9), (26, 56, 7)):
-            a.oval(x * s, y * s, r * s, r * s, WHITE, O_DARK, 4)
-    if n >= 3:
-        a.arch(0, 0, 16, 26, O_DARK)
-    if n >= 4:
-        a.oval(-1, 35, 4.5, 4.5, WHITE, O_DARK, 4)
-        a.box(20, 82, 30, 100, PEACH, O_DARK, 4)
-    if n >= 5:
-        a.box(42, B, 50, 12, WHITE, O_DARK, 4)
-        a.poly(arc(46, 12, 13, 0, 180, 12, 12), RED, O_DARK, 4)
-
-
-def burrow(a, n):
-    w = [34, 48, 62, 62, 62][n - 1]
-    h = [26, 38, 50, 50, 50][n - 1]
-    a.poly([(-w, B)] + [(-x, y) for x, y in arc(0, 0, w, 0, 180, 24, h)] + [(w, B)], GREEN, O_GREEN)
-    r = [9, 13, 17, 17, 17][n - 1]
-    a.oval(0, r - 2, r + 3, r + 3, PEACH, O_DARK, 4)
-    a.oval(0, r - 2, r - 2, r - 2, RED, O_DARK, 4)
-    a.oval(0, r - 2, 1.5, 1.5, O_DARK, O_DARK, 1)
-    if n >= 3:
-        for x in (-38, 38):
-            a.oval(x, 14, 7, 7, WHITE, O_DARK, 4)
-    if n >= 4:
-        a.box(24, 40, 34, 64, PEACH, O_DARK, 4)
-        a.line([(-60, 3), (-24, 3)], O_DARK, 3.5)
-        for x in (-56, -44, -32):
-            a.line([(x, B), (x, 10)], O_DARK, 4)
-    if n >= 5:
-        a.line([(-24, 46), (-24, 66)], O_DARK, 5)
-        a.oval(-24, 80, 15, 15, GREEN, O_GREEN)
-
-
-def igloo(a, n):
-    w = [30, 40, 48, 48, 48][n - 1]
-    h = [24, 40, 56, 56, 56][n - 1]
-    a.poly([(-w, B)] + [(-x, y) for x, y in arc(0, 0, w, 0, 180, 24, h)] + [(w, B)], WHITE, O_BLUE)
-    if n >= 2:
-        for y in range(14, h - 8, 15):
-            x = w * math.sqrt(max(0, 1 - (y / h) ** 2)) - 2
-            a.line([(-x, y), (x, y)], O_BLUE, 3.5)
-            for k in (-.5, 0, .5):
-                xx = x * k + (8 if (y // 15) % 2 else -4)
-                a.line([(xx, y - 13), (xx, y)], O_BLUE, 3)
-    if n >= 3:
-        a.poly([(-20, B)] + [(-x, y) for x, y in arc(0, 6, 20, 0, 180, 16, 24)] + [(20, B)], WHITE, O_BLUE)
-    a.arch(0, B, 20 if n >= 3 else 14, 30 if n >= 3 else 22, O_DARK)
-    if n >= 4:
-        a.line([(30, 30), (30, 86)], O_DARK, 4)
-        a.poly([(31, 86), (31, 68), (52, 77)], RED, O_DARK, 4)
-    if n >= 5:
-        a.oval(-64, 4, 11, 11, WHITE, O_BLUE)
-        a.oval(-64, 22, 8, 8, WHITE, O_BLUE)
-        a.oval(-66, 23, 1, 1, O_DARK, O_DARK, 2)
-        a.oval(-61, 23, 1, 1, O_DARK, O_DARK, 2)
-
-
 def circus(a, n):
     if n == 1:
         a.box(-3, B, 3, 40, BROWN, O_DARK, 3)
@@ -136,9 +51,8 @@ def observatory(a, n):
         a.poly([(-x, y) for x, y in arc(0, 36, 38, 0, 180, 24, 42)], SKY, O_BLUE)
         a.box(-41, 32, 41, 39, WHITE, O_BLUE, 4.5)
     if n >= 4:
-        def q(u, v): return (4 + u * .7 - v * .71, 56 + u * .71 + v * .7)
-        a.poly([q(-14, -7), q(40, -7), q(40, 7), q(-14, 7)], WHITE, O_DARK)
-        a.poly([q(40, -10), q(47, -10), q(47, 10), q(40, 10)], NAVY, O_DARK, 4)
+        # Open slit of the dome
+        a.poly([(4, 40), (18, 40), (16, 64), (8, 75), (4, 76)], NAVY, O_DARK, 4)
     a.arch(0, 0, 14, 12 if n == 1 else 22, O_DARK)
     if n >= 2:
         for x in (-23, 23):
@@ -147,31 +61,6 @@ def observatory(a, n):
         a.box(-66, B, -36, 18, PEACH, O_PEACH)
         a.poly([(-71, 19), (-34, 19), (-42, 31), (-62, 31)], RED, O_RED)
         a.box(-57, 2, -47, 12, WHITE, O_PEACH, 4)
-
-
-def rocket(a, n):
-    a.box(-32, B, 32, 4, GREY, O_BLUE)
-    if n == 1:
-        a.box(-14, 4, 14, 24, SKY, O_BLUE)
-        return
-    h = 60 if n == 2 else 86
-    if n >= 4:
-        a.poly([(-16, 14), (-34, 2), (-34, 24), (-16, 46)], RED, O_RED)
-        a.poly([(16, 14), (34, 2), (34, 24), (16, 46)], RED, O_RED)
-    a.box(-10, 4, 10, 14, BROWN)
-    a.box(-17, 12, 17, h, WHITE, O_BLUE)
-    if n >= 3:
-        a.poly([(-17, 87)] + [(-17 + 17 * (i / 8) ** 1.6, 87 + 37 * i / 8) for i in range(9)] +
-               [(17 - 17 * (i / 8) ** 1.6, 87 + 37 * i / 8) for i in range(8, -1, -1)], RED, O_RED)
-        a.oval(0, 70, 8, 8, SKY, O_DARK, 4.5)
-    if n >= 4:
-        a.line([(-15, 30), (15, 30)], O_BLUE, 4)
-        a.oval(0, 46, 4.5, 4.5, SKY, O_DARK, 4)
-    if n >= 5:
-        a.box(42, B, 50, 96, RED, O_RED, 4)
-        for y in (12, 30, 48, 66, 84):
-            a.line([(42, y), (50, y + 9)], O_RED, 3)
-        a.line([(20, 78), (46, 78)], O_RED, 5)
 
 
 def library(a, n):
@@ -190,9 +79,10 @@ def library(a, n):
         a.box(-55, 50, 55, 59, WHITE, O_PEACH)
         a.poly([(-55, 61), (55, 61), (0, 86)], PEACH, O_PEACH)
     if n >= 5:
-        # Open book on the roof
-        a.poly([(0, 88), (-20, 93), (-20, 109), (0, 104)], WHITE, O_DARK, 4)
-        a.poly([(0, 88), (20, 93), (20, 109), (0, 104)], WHITE, O_DARK, 4)
+        a.oval(0, 70, 5, 5, WHITE, O_PEACH, 4)
+        for x in (-64, 64):
+            a.line([(x, B), (x, 26)], O_DARK, 4)
+            a.oval(x, 31, 5, 5, WHITE, O_DARK, 4)
 
 
 def greenhouse(a, n):
@@ -300,51 +190,6 @@ def carousel(a, n):
         a.poly([(1, 118), (1, 106), (18, 112)], RED, O_DARK, 4)
 
 
-def pirate_ship(a, n):
-    if n >= 2:
-        a.line([(0, 20), (0, 60 if n == 2 else 118)], O_DARK, 6)
-    if n >= 4:
-        a.line([(-36, 20), (-36, 84)], O_DARK, 5)
-        a.line([(36, 20), (36, 78)], O_DARK, 5)
-        a.poly([(-52, 42), (-22, 42), (-25, 74), (-49, 74)], WHITE, O_DARK, 4.5)
-        a.poly([(22, 42), (50, 42), (47, 70), (25, 70)], WHITE, O_DARK, 4.5)
-    if n >= 3:
-        a.poly([(-22, 38), (22, 38), (18, 74), (-18, 74)], WHITE, O_DARK, 4.5)
-        a.poly([(-16, 80), (16, 80), (12, 102), (-12, 102)], WHITE, O_DARK, 4.5)
-    if n >= 5:
-        a.oval(0, 60, 7, 7, O_DARK, O_DARK, 1)
-        a.box(-4, 48, 4, 54, O_DARK, O_DARK, 2)
-        a.line([(-11, 45), (11, 53)], O_DARK, 3)
-        a.line([(11, 45), (-11, 53)], O_DARK, 3)
-        a.poly([(1, 120), (1, 108), (20, 114)], O_DARK, O_DARK, 4)
-        a.line([(58, 28), (76, 40)], O_DARK, 5)
-    a.poly([(-46, B), (46, B), (66, 30), (44, 24), (-40, 24), (-46, 36), (-66, 36)], BROWN)
-    if n >= 2:
-        for x in (-28, -8, 12, 32):
-            a.box(x - 3.5, 6, x + 3.5, 13, PEACH, O_DARK, 3)
-
-
-def wizard_tower(a, n):
-    h = [24, 50, 74, 74, 74][n - 1]
-    a.poly([(-20, B), (20, B), (14, h), (-14, h)], PEACH, O_PEACH)
-    a.arch(0, 0, 14, 20, O_DARK)
-    if n >= 2:
-        a.arch(3, 34, 9, 14, O_DARK)
-    if n >= 3:
-        a.box(-23, 74, 23, 92, PEACH, O_PEACH)
-        for x in (-11, 11):
-            a.arch(x, 77, 9, 13, O_DARK)
-    if n >= 4:
-        a.poly([(-29, 93), (29, 93), (14, 110), (12, 122), (24, 134), (4, 126), (-10, 112)], NAVY, O_DARK)
-    if n >= 5:
-        a.box(16, 44, 38, 62, PEACH, O_PEACH, 4.5)
-        a.poly([(12, 63), (42, 63), (27, 82)], NAVY, O_DARK, 4)
-        a.arch(27, 47, 7, 11, O_DARK)
-        for x, y in ((-36, 112), (-44, 66)):
-            a.line([(x - 6, y), (x + 6, y)], O_DARK, 3.5)
-            a.line([(x, y - 6), (x, y + 6)], O_DARK, 3.5)
-
-
 def castle(a, n):
     def tower(x, w, h):
         a.box(x - w, B, x + w, h, GREY, O_BLUE)
@@ -388,11 +233,7 @@ def cafe(a, n):
             a.box(x - 6, 50, x + 6, 65, WHITE, O_PEACH, 4)
         a.box(-41, 74, 41, 82, BROWN, O_DARK, 4)
     if n >= 5:
-        # Cup on the roof
-        a.poly([(-15, 104), (15, 104), (10, 84), (-10, 84)], WHITE, O_DARK)
-        a.line(arc(14, 95, 8, 80, -80, 10), O_DARK, 4)
-        a.line([(-5, 109), (-2, 114), (-5, 119)], O_DARK, 3.5)
-        a.line([(5, 109), (8, 114), (5, 119)], O_DARK, 3.5)
+        a.box(18, 82, 28, 98, PEACH, O_DARK, 4)
         a.line([(56, B), (56, 30)], O_DARK, 4)
         a.poly([(42, 28), (70, 28), (56, 40)], RED, O_DARK, 4)
         a.line([(48, 6), (64, 6)], O_DARK, 4)
@@ -400,7 +241,7 @@ def cafe(a, n):
 
 def cinema(a, n):
     h = [24, 46, 62, 62, 62][n - 1]
-    a.box(-46, B, 46, h, NAVY if n < 2 else BROWN)
+    a.box(-46, B, 46, h, BROWN)
     for x in (-24, 0, 24):
         a.arch(x, B, 15, 28, WHITE)
     if n >= 3:
@@ -422,66 +263,219 @@ def cinema(a, n):
             a.box(x - 9, 46, x + 9, 56, WHITE, O_DARK, 3.5)
 
 
-def book_tower(a, n):
-    books = [(0, 74, 22, RED, O_RED), (-4, 66, 20, SKY, O_BLUE), (5, 62, 20, PEACH, O_PEACH), (-3, 54, 18, GREEN, O_GREEN)]
-    y = B
-    for i, (x, w, h, fill, line) in enumerate(books[:min(n, 4)]):
-        top = y + h + (4 if i == 0 else 0)
-        a.box(x - w / 2, y, x + w / 2, top, fill, line)
-        a.box(x + w / 2 - 12, y + 5, x + w / 2 + 1, top - 5, WHITE, line, 3.5)
-        y = top
-    a.arch(-8, B, 15, 23, O_DARK)
-    if n >= 3:
-        for x, yy in ((-20, 24), (2, 24), (-6, 44)):
-            a.box(x - 5, yy - 5, x + 5, yy + 4, WHITE, O_DARK, 3.5)
-    if n >= 5:
-        # An open book is the roof
-        a.poly([(-42, y + 4), (0, y + 28), (42, y + 4), (36, y - 2), (0, y + 16), (-36, y - 2)], WHITE, O_DARK)
-        a.line([(18, y + 18), (18, y + 34)], O_DARK, 7)
-
-
-def teapot(a, n):
-    s = [.6, .85, 1, 1, 1][n - 1]
-    if n >= 3:
-        a.poly([(34, 22), (62, 50), (70, 48), (66, 62), (54, 60), (32, 42)], WHITE, O_BLUE)
-        a.line(arc(-42, 34, 17, 40, 320, 20, 20), O_BLUE, 7)
-    a.poly([(-38 * s, B)] + [(-x, y) for x, y in arc(0, 30 * s, 44 * s, -30, 210, 30, 36 * s)] + [(38 * s, B)], WHITE, O_BLUE)
-    if n >= 4:
-        a.poly([(-x, y) for x, y in arc(0, 62, 26, 0, 180, 16, 14)], RED, O_RED)
-        a.oval(0, 81, 5, 5, RED, O_RED, 4)
-    a.arch(0, B, 18 * s, 34 * s, O_DARK)
+def black_forest_house(a, n):
+    a.box(-44, B, 44, 14, WHITE, O_DARK)
     if n >= 2:
-        for x in (-24, 24):
-            a.oval(x * s, 34 * s, 7 * s, 7 * s, SKY, O_BLUE, 4)
-    if n >= 5:
-        a.line([(68, 68), (72, 76), (67, 84), (71, 92)], O_BLUE, 4)
-        for x in (-12, 0, 12):
-            a.oval(x, 50, 2, 2, RED, O_RED, 3)
-
-
-def atomium(a, n):
-    pts = [(0, 10), (-38, 34), (38, 34), (0, 58), (-38, 82), (38, 82), (0, 106)]
-    edges = [(0, 1), (0, 2), (0, 3), (1, 4), (2, 5), (1, 3), (2, 3), (3, 4), (3, 5), (4, 6), (5, 6), (3, 6)]
-    count = [1, 3, 4, 6, 7][n - 1]
-    a.box(-14, B, 14, 4, GREY, O_BLUE)
+        a.box(-44, 14, 44, 38, BROWN, O_DARK)
+        for x in (-28, -10, 10, 28):
+            a.box(x - 6, 20, x + 6, 31, WHITE, O_DARK, 4)
+    if n >= 3:
+        # Deep hipped roof
+        a.poly([(-66, 34), (66, 34), (30, 84), (-30, 84)], BROWN if n < 4 else RED, O_DARK)
     if n >= 4:
-        for x in (-38, 38):
-            a.line([(x, 30), (x * 1.2, B)], O_BLUE, 4)
-    for i, j in edges:
-        if i < count and j < count:
-            a.line([pts[i], pts[j]], O_BLUE, 5)
-    for x, y in pts[:count]:
-        a.oval(x, y, 12, 12, SKY, O_BLUE)
-        a.line([(x - 6, y + 4), (x - 2, y + 7)], WHITE, 3)
+        a.poly([(-30, 36), (30, 36), (18, 62), (-18, 62)], BROWN, O_DARK, 4)
+        for x in (-10, 10):
+            a.box(x - 5, 42, x + 5, 52, WHITE, O_DARK, 4)
+    a.arch(0, B, 15, 21, O_DARK)
+    if n >= 5:
+        a.box(30, 74, 41, 98, WHITE, O_DARK, 4)
+        for x in (-27, 27):
+            a.box(x - 6, -2, x + 6, 7, SKY, O_DARK, 4)
 
 
-FANTASY = [("fbh", "Baumhaus", tree_house), ("fpz", "Pilzhaus", mushroom_house), ("feh", "Erdhöhle", burrow),
-           ("fig", "Iglu", igloo), ("fzk", "Zirkuszelt", circus), ("fst", "Sternwarte", observatory),
-           ("fra", "Rakete", rocket), ("fbi", "Bibliothek", library), ("fgw", "Gewächshaus", greenhouse),
-           ("ffw", "Fachwerkhaus", half_timbered), ("fhu", "Berghütte", alpine_hut), ("fka", "Karussell", carousel),
-           ("fps", "Piratenschiff", pirate_ship), ("fzt", "Zauberturm", wizard_tower), ("fbu", "Ritterburg", castle),
-           ("fca", "Café", cafe), ("fki", "Kino", cinema), ("fbt", "Bücherturm", book_tower), ("ftk", "Teekannenhaus", teapot),
-           ("fat", "Atomium", atomium)]
+def canal_houses(a, n):
+    def house(x, h, fill, line, kind):
+        a.box(x - 17, B, x + 17, h, fill, line)
+        for y in range(28, h - 8, 20):
+            for d in (-7, 7):
+                a.box(x + d - 4, y, x + d + 4, y + 11, WHITE, line, 3.5)
+        if kind == 0:     # steps
+            a.poly([(x - 17, h), (x - 17, h + 8), (x - 10, h + 8), (x - 10, h + 17), (x - 4, h + 17), (x - 4, h + 25),
+                    (x + 4, h + 25), (x + 4, h + 17), (x + 10, h + 17), (x + 10, h + 8), (x + 17, h + 8), (x + 17, h)], fill, line)
+        elif kind == 1:   # pointed
+            a.poly([(x - 19, h), (x + 19, h), (x, h + 28)], fill, line)
+        a.arch(x, B, 12, 29, O_DARK)
+    if n == 1:
+        house(0, 28, PEACH, O_PEACH, 2)
+        return
+    if n == 2:
+        house(0, 68, PEACH, O_PEACH, 2)
+        return
+    house(0, 68, PEACH, O_PEACH, 0)
+    if n >= 4:
+        house(-35, 60, WHITE, O_DARK, 1)
+    if n >= 5:
+        house(35, 60, GREY, O_BLUE, 1)
+
+
+def beach_house(a, n):
+    for x in (-36, -12, 12, 36):
+        a.line([(x, B), (x, 18)], O_DARK, 5)
+    a.box(-48, 16, 48, 23, WHITE, O_DARK)
+    if n >= 2:
+        a.box(-32, 23, 32, 52, WHITE, O_BLUE)
+        a.box(-24, 32, -10, 44, SKY, O_BLUE, 4)
+        a.arch(14, 23, 14, 23, O_DARK)
+    if n >= 3:
+        a.poly([(-46, 52), (46, 52), (0, 84)], SKY, O_BLUE)
+    if n >= 4:
+        a.oval(0, 64, 5, 5, WHITE, O_BLUE, 4)
+        a.line([(-47, 36), (-34, 36)], O_DARK, 4)
+        a.line([(34, 36), (47, 36)], O_DARK, 4)
+        for x in (-46, 46):
+            a.line([(x, 23), (x, 36)], O_DARK, 4)
+    if n >= 5:
+        a.line([(50, 20), (70, B)], O_DARK, 5)
+        a.line([(47, 36), (72, 5)], O_DARK, 4)
+        a.line([(72, 5), (72, B)], O_DARK, 4)
+
+
+def water_mill(a, n):
+    a.box(-44, B, 24, 20, WHITE, O_DARK)
+    if n >= 2:
+        a.box(-44, 20, 24, 46, PEACH, O_DARK)
+        for x in (-28, -10, 8):
+            a.box(x - 5, 28, x + 5, 38, WHITE, O_DARK, 4)
+    if n >= 3:
+        a.poly([(-52, 46), (32, 46), (18, 78), (-38, 78)], RED, O_DARK)
+    a.arch(-26, B, 15, 24, O_DARK)
+    if n >= 4:
+        a.oval(38, 16, 24, 24, WHITE, O_DARK)
+        for t in range(0, 180, 45):
+            c, s = 23 * math.cos(math.radians(t)), 23 * math.sin(math.radians(t))
+            a.line([(38 - c, 16 - s), (38 + c, 16 + s)], O_DARK, 4)
+        a.oval(38, 16, 4, 4, WHITE, O_DARK, 4)
+    if n >= 5:
+        a.box(-30, 72, -19, 94, WHITE, O_DARK, 4)
+        a.poly([(-14, 52), (6, 52), (6, 62), (-4, 70), (-14, 62)], WHITE, O_DARK, 4)
+
+
+def farm(a, n):
+    a.box(-34, B, 34, 14 if n == 1 else 36, RED, O_DARK)
+    if n >= 3:
+        a.poly([(-40, 34), (40, 34), (28, 60), (0, 78), (-28, 60)], RED, O_DARK)
+    if n >= 2:
+        a.box(-16, B, 16, 24, WHITE, O_DARK)
+    if n >= 4:
+        a.line([(-15, B + 2), (15, 23)], O_DARK, 4)
+        a.line([(15, B + 2), (-15, 23)], O_DARK, 4)
+        a.box(-8, 42, 8, 56, WHITE, O_DARK, 4)
+    if n >= 5:
+        a.poly([(42, B)] + [(56 - x, 70 + y) for x, y in arc(0, 0, 14, 0, 180, 14)] + [(70, B)], WHITE, O_DARK)
+        for y in (14, 34, 54):
+            a.line([(43, y), (69, y)], O_DARK, 4)
+
+
+def station(a, n):
+    a.box(-64 if n >= 3 else -24, B, 64 if n >= 3 else 24, 2, WHITE, O_DARK)
+    if n >= 3:
+        a.box(-58, 2, 58, 34, PEACH, O_PEACH)
+        a.poly([(-63, 34), (63, 34), (56, 48), (-56, 48)], RED, O_RED)
+        for x in (-46, -31, 31, 46):
+            a.arch(x, 6, 9, 20, O_DARK)
+    a.box(-20, 2, 20, 26 if n == 1 else 58, PEACH, O_PEACH)
+    a.arch(0, 2, 20, 22 if n < 2 else 28, O_DARK)
+    if n >= 4:
+        a.poly([(-26, 58), (26, 58), (0, 82)], RED, O_RED)
+    if n >= 2:
+        a.oval(0, 45, 8, 8, WHITE, O_DARK, 4)
+        a.line([(0, 51), (0, 45), (4, 45)], O_DARK, 3.5)
+    if n >= 5:
+        a.box(-5, 80, 5, 92, WHITE, O_DARK, 4)
+        a.poly([(-9, 93), (9, 93), (0, 106)], RED, O_RED, 4)
+
+
+def town_hall(a, n):
+    a.box(-44, B, 44, 20, PEACH, O_PEACH)
+    for x in (-28, 0, 28):
+        a.arch(x, B, 17, 25, O_DARK)
+    if n >= 2:
+        a.box(-44, 20, 44, 50, PEACH, O_PEACH)
+        for x in (-30, -10, 10, 30):
+            a.box(x - 5, 28, x + 5, 42, WHITE, O_PEACH, 4)
+    if n >= 3:
+        a.poly([(-50, 50), (50, 50), (40, 72), (-40, 72)], RED, O_RED)
+    if n >= 4:
+        a.box(-12, 50, 12, 92, PEACH, O_PEACH)
+        a.oval(0, 78, 7, 7, WHITE, O_DARK, 4)
+        a.arch(0, 54, 9, 14, O_DARK)
+    if n >= 5:
+        a.poly([(-16, 92), (16, 92), (0, 120)], RED, O_RED)
+        for x in (-29, 29):
+            a.poly([(x - 8, 53), (x + 8, 53), (x + 8, 60), (x, 68), (x - 8, 60)], WHITE, O_RED, 4)
+
+
+def villa(a, n):
+    a.box(-38, B, 38, 24, WHITE, O_DARK)
+    for x in (-25, 25):
+        a.box(x - 6, 5, x + 6, 18, SKY, O_DARK, 4)
+    if n >= 2:
+        a.box(-38, 24, 38, 54, WHITE, O_DARK)
+        for x in (-25, 0, 25):
+            a.box(x - 6, 32, x + 6, 45, SKY, O_DARK, 4)
+    if n >= 3:
+        a.poly([(-46, 54), (46, 54), (26, 78), (-26, 78)], BROWN, O_DARK)
+    a.arch(0, B, 14, 25, O_DARK)
+    if n >= 4:
+        for x in (-14, 14):
+            a.box(x - 2.5, B, x + 2.5, 20, WHITE, O_DARK, 4)
+        a.poly([(-22, 20), (22, 20), (0, 32)], WHITE, O_DARK)
+    if n >= 5:
+        a.poly([(-9, 58), (9, 58), (9, 68), (0, 76), (-9, 68)], WHITE, O_DARK, 4)
+        a.box(20, 74, 30, 92, WHITE, O_DARK, 4)
+        for x in (-56, 56):
+            a.line([(x, B), (x, 2)], O_DARK, 4)
+            a.oval(x, 12, 10, 11, GREEN, O_GREEN)
+
+
+def chapel(a, n):
+    a.box(-20, B, 44, 14 if n == 1 else 34, WHITE, O_DARK)
+    if n >= 2:
+        for x in (4, 26):
+            a.arch(x, 8, 10, 19, O_DARK)
+    if n >= 3:
+        a.poly([(-22, 34), (50, 34), (40, 60), (-22, 60)], RED, O_DARK)
+        a.box(-42, B, -14, 58, WHITE, O_DARK)
+    if n >= 4:
+        a.box(-42, 58, -14, 74, WHITE, O_DARK)
+        a.poly([(-48, 74), (-8, 74), (-28, 108)], RED, O_DARK)
+        a.arch(-28, 52, 11, 16, O_DARK)
+    a.arch(-28 if n >= 3 else -8, B, 14, 25 if n > 1 else 18, O_DARK)
+    if n >= 5:
+        a.line([(-28, 108), (-28, 124)], O_DARK, 4)
+        a.line([(-34, 117), (-22, 117)], O_DARK, 4)
+        a.oval(-28, 38, 5, 5, WHITE, O_DARK, 4)
+
+
+def cottage(a, n):
+    a.box(-46, B, 46, 12 if n == 1 else 28, WHITE, O_DARK)
+    if n >= 2:
+        for x in (-29, 29):
+            a.box(x - 8, 5, x + 8, 18, SKY, O_DARK, 4)
+            a.line([(x, 6), (x, 17)], O_DARK, 3.5)
+    if n >= 3:
+        # Thick thatched roof
+        a.poly([(-58, 24), (-50, 44), (-34, 66), (34, 66), (50, 44), (58, 24)], PEACH, O_DARK)
+    if n >= 4:
+        a.poly([(-15, 27), (-15, 40), (0, 54), (15, 40), (15, 27)], WHITE, O_DARK)
+        a.oval(0, 38, 4, 4, SKY, O_DARK, 4)
+        a.box(18, 64, 29, 84, RED, O_DARK, 4)
+    a.arch(0, B, 15, 21 if n == 1 else 27, O_DARK)
+    if n >= 5:
+        for x in (-68, -58, 58, 68):
+            a.line([(x, B), (x, 11)], O_DARK, 4)
+        for x in (-72, 54):
+            a.line([(x, 5), (x + 18, 5)], O_DARK, 4)
+
+
+# Saved planets refer to these by position: replace or append, never reorder
+FANTASY = [("nsh", "Schwarzwaldhaus", black_forest_house), ("ngh", "Grachtenhäuser", canal_houses),
+           ("nst", "Strandhaus", beach_house), ("nwm", "Wassermühle", water_mill), ("fzk", "Zirkuszelt", circus),
+           ("fst", "Sternwarte", observatory), ("nbh", "Bauernhof", farm), ("fbi", "Bibliothek", library),
+           ("fgw", "Gewächshaus", greenhouse), ("ffw", "Fachwerkhaus", half_timbered), ("fhu", "Berghütte", alpine_hut),
+           ("fka", "Karussell", carousel), ("nba", "Bahnhof", station), ("nra", "Rathaus", town_hall),
+           ("fbu", "Ritterburg", castle), ("fca", "Café", cafe), ("fki", "Kino", cinema), ("nvi", "Stadtvilla", villa),
+           ("nka", "Kapelle", chapel), ("nlh", "Landhaus", cottage)]
 
 
 # ---- Finds: small things, at most 46 units high, standing on the ground (y = 0)

@@ -25,7 +25,7 @@ SCALE = 0.47          # source px -> device px
 STEP = 26             # angle between two building sites
 GLOBE_RADIUS = 30     # whole planet with all sites
 GLOBE_SCALE = 0.24
-FIND_SCALE = 0.33     # finds on the planet; twice as large in the album
+FIND_SCALES = [0.34, SCALE, 0.94]   # finds on the planet, in the album, just found
 SOURCE_RADIUS = 107   # planet surface in the source images
 
 BUILDINGS = [("etp", "Eiffelturm"), ("ekf", "Ev. Kirche"), ("bbt", "Brandenburger Tor"),
@@ -68,8 +68,12 @@ def load(path):
     level = LEVEL.copy()
     for c in OVERRIDES.get(os.path.basename(path)[:3], "").split():
         level[COLORS.index(c)] = 0
-    dist = ((img[:, :, None, :3] - RGB[None, None]) ** 2).sum(-1)
-    return level[dist.argmin(-1)], img[:, :, 3] > 128
+    # Look up every colour once instead of every pixel
+    code = img[:, :, 0] << 16 | img[:, :, 1] << 8 | img[:, :, 2]
+    colors, where = np.unique(code, return_inverse=True)
+    rgb = np.stack([colors >> 16, colors >> 8 & 255, colors & 255], 1)
+    dist = ((rgb[:, None] - RGB[None]) ** 2).sum(-1)
+    return level[dist.argmin(-1)][where].reshape(code.shape), img[:, :, 3] > 128
 
 
 def to_ink(levels, alpha, scale, angle, outline=2):
@@ -103,6 +107,35 @@ def to_ink(levels, alpha, scale, angle, outline=2):
     return ink[y0:y1, x0:x1], mask[y0:y1, x0:x1], int(x0) - size // 2, int(y0) - size // 2
 
 
+def shifted(m, dy, dx):
+    return np.pad(m, 1)[1 + dy:1 + dy + m.shape[0], 1 + dx:1 + dx + m.shape[1]]
+
+
+def around(m, diagonal=False):
+    """The four (or eight) neighbours of every pixel, clockwise."""
+    steps = [(-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1)]
+    return [shifted(m, *s) for s in (steps if diagonal else steps[::2])]
+
+
+def middle_line(m):
+    """Thin every line to a width of one pixel (Zhang-Suen)."""
+    m = m.copy()
+    changed = True
+    while changed:
+        changed = False
+        for step in (0, 1):
+            p = around(m, True)
+            count = sum(k.astype(int) for k in p)
+            turns = sum((~p[k] & p[(k + 1) % 8]).astype(int) for k in range(8))
+            up, right, down, left = p[::2]
+            edge = ~(up & right & down) & ~(right & down & left) if step == 0 else ~(up & right & left) & ~(up & down & left)
+            gone = m & (count >= 2) & (count <= 6) & (turns == 1) & edge
+            if gone.any():
+                m &= ~gone
+                changed = True
+    return m
+
+
 def on_horizon(path, angles):
     levels, alpha = load(path)
     out = []
@@ -127,8 +160,43 @@ def on_globe(path):
 
 
 def disc(path):
+    """The planet seen from afar. Its lines are redrawn, all with the same width."""
     levels, alpha = load(path)
-    return to_ink(levels, alpha, 2 * GLOBE_RADIUS / 272, 0, 1)
+    size = 2 * GLOBE_RADIUS + 2
+    yy, xx = np.mgrid[0:size, 0:size] + .5 - size / 2
+    dist = np.hypot(yy, xx)
+    mask = dist < GLOBE_RADIUS
+    ss = 4
+    ys, xs = np.where(alpha)
+    y0, x0, wide = ys.min(), xs.min(), np.ptp(xs) + 1
+    at = (np.arange(size * ss) + .5 - size * ss / 2) * wide / (2 * GLOBE_RADIUS * ss) + wide / 2
+    at = np.clip(at.astype(int), 0, wide - 1)
+    lines = (alpha & (levels == 0))[y0:y0 + wide, x0:x0 + wide][np.ix_(at, at)]
+    lines = middle_line(lines)
+    fine = np.hypot(*(np.mgrid[0:size * ss, 0:size * ss] + .5 - size * ss / 2)) / ss
+    lines &= fine < GLOBE_RADIUS - 2.5                   # the rim is a circle
+    # Longest line first; a shorter one stops before it would touch another
+    strokes, left = [], set(zip(*(k.tolist() for k in np.where(lines))))
+    while left:
+        todo, stroke = [left.pop()], []
+        while todo:
+            y, x = todo.pop()
+            stroke.append((y, x))
+            near = {(y + a, x + b) for a in (-1, 0, 1) for b in (-1, 0, 1)} & left
+            left -= near
+            todo += near
+        strokes.append(sorted(stroke))
+    ink = np.zeros((size, size), bool)
+    for stroke in sorted(strokes, key=lambda s: (-len(s), s)):
+        others = ink.copy()
+        for y, x in sorted({(round(y / ss) - 1, round(x / ss) - 1) for y, x in stroke}):
+            if not others[max(0, y - 1):y + 3, max(0, x - 1):x + 3].any():
+                ink[y:y + 2, x:x + 2] = True
+    thick = np.logical_and.reduce(around(ink, True) + [ink])
+    crowd = sum(k.astype(int) for k in around(thick, True) + [thick])
+    ink &= ~(thick & (crowd > 4))                        # open up where lines still meet
+    ink |= dist >= GLOBE_RADIUS - 2
+    return ink & mask, mask, -size // 2, -size // 2
 
 
 def find(path, scale):
@@ -176,9 +244,9 @@ def main():
         jobs.append((on_globe, f"{base}/trees_front/tree/{t}.png"))
     for d in DISCS:
         jobs.append((disc, f"{base}/planets/{d}_2.png"))
-    for scale in (FIND_SCALE, SCALE):
+    for scale in FIND_SCALES:
         for i in range(len(FINDS)):
-            jobs.append((find, f"{own}/find_{i:02}.png", scale))
+            jobs.append((find, f"{own}/find_{i:02}{'l' if scale > .5 else ''}.png", scale))
     with ProcessPoolExecutor() as pool:
         results = [f.result() for f in [pool.submit(*j) for j in jobs]]
 
@@ -228,7 +296,7 @@ static const int PLANET_GLOBE_AT = {globe0};   // like the buildings; side = tur
 static const int PLANET_GLOBE_TREES_AT = {globe_trees0};   // tree * 3 + turn
 static const int PLANET_DISCS_AT = {disc0};   // {", ".join(DISCS)}
 static const int PLANET_FINDS = {len(FINDS)};
-static const int PLANET_FINDS_AT = {find0};   // small, then large
+static const int PLANET_FINDS_AT = {find0};   // small, medium, large
 static const char* const PLANET_FIND_NAMES[] = {{{names([(0, f[0]) for f in FINDS])}}};
 static const int PLANET_BUSH_SHIFT = {round(RADIUS * math.sin(math.radians(5)))};   // bushes stand left of the centre
 static const char* const PLANET_BUILDING_NAMES[] = {{{names([b[:2] for b in buildings])}}};

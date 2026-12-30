@@ -25,7 +25,8 @@ O_PEACH, O_DARK, O_RED, O_BLUE, O_GREEN = "#916d54", "#2a1e14", "#9b1e21", "#5d7
 
 
 class Art:
-    def __init__(self):
+    def __init__(self, pen=1.0):
+        self.pen = pen           # factor for all line widths
         self.img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
 
@@ -40,6 +41,7 @@ class Art:
             self.line(pts + [pts[0], pts[1]], line, w)
 
     def line(self, pts, color=O_DARK, w=4):
+        w *= self.pen
         q = [self.p(*a) for a in pts]
         self.d.line(q, fill=color, width=int(w * SS), joint="curve")
         r = w * SS / 2
@@ -51,7 +53,7 @@ class Art:
 
     def oval(self, x, y, rx, ry, fill, line=O_DARK, w=5):
         a, b = self.p(x - rx, y + ry), self.p(x + rx, y - ry)
-        e = w * SS / 2
+        e = w * self.pen * SS / 2
         self.d.ellipse((a[0] - e, a[1] - e, b[0] + e, b[1] + e), fill=line)
         if fill:
             self.d.ellipse((a[0] + e, a[1] + e, b[0] - e, b[1] - e), fill=fill)
@@ -523,9 +525,11 @@ def main():
             draw(art, stage)
             save(art, os.path.join(target, f"{code}{stage}.png"))
     for i, (_, draw) in enumerate(FINDS):
-        art = Art()
-        draw(art)
-        save(art, os.path.join(target, f"find_{i:02}.png"))
+        # The large picture has finer lines, so both look alike on the screen
+        for name, pen in (("", 1), ("l", .55)):
+            art = Art(pen)
+            draw(art)
+            save(art, os.path.join(target, f"find_{i:02}{name}.png"))
 
 
 if __name__ == "__main__":
