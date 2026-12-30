@@ -65,10 +65,11 @@ static const uint32_t PLANET_MIN_READ_BYTES = 2000;    // read this much before 
 static const int PLANET_MAX_SITES = 100;
 static const int PLANET_WORLD_SITES = 6;        // books per world, then the next one opens
 static const int PLANET_MAX_WORLDS = PLANET_MAX_SITES / PLANET_WORLD_SITES + 1;
-static const int PLANET_DAY_PAGES = 10;         // daily goal, brings a find and keeps the series alive
+static const int PLANET_DAY_PAGES = 10;         // daily goal, keeps the series alive
 static const uint32_t PLANET_DAY_S = 18 * 3600UL;         // from here on it's the next day
 static const uint32_t PLANET_SERIES_S = 48 * 3600UL;      // longer pause: the series starts again
-static const int PLANET_FIND_EVERY = 30;        // pages between two finds, plus up to 20 by chance
+static const int PLANET_FIND_EVERY = 80;        // pages between two finds, plus up to 40 by chance
+static const int PLANET_FIND_SERIES = 7;        // every so many days in a row bring a rare find
 static const int PLANET_FIND_RARE = 12;         // finds from here on are rare ...
 static const int PLANET_FIND_LEGENDARY = 20;    // ... and very rare
 static const uint8_t PLANET_OPEN = 255;         // not chosen yet
@@ -343,11 +344,11 @@ struct PlanetExtra {
   uint32_t dayStart = 0;             // first reading of the current day; 0 = never
   uint16_t dayPages = 0;
   uint16_t series = 0;               // days in a row with the daily goal reached
-  uint16_t findLeft = 15;            // pages until the next find
+  uint16_t findLeft = 25;            // pages until the next find
   uint16_t pageBytes = 0;            // average text per page, for "12 pages to go"
   uint8_t dayDone = 0;
   uint8_t news = 0;                  // number + 1 of the first find that wasn't looked at yet
-  uint8_t newsDaily = 0;             // it was the reward for the daily goal
+  uint8_t newsDaily = 0;             // it was the reward for the series
   uint8_t reserved = 0;
   uint8_t finds[41] = {0};                    // how often each was found, with room for more
   uint8_t queue[7] = {0};                     // more finds to look at, like news
@@ -2548,6 +2549,7 @@ static void drawStatusBar(uint32_t startOffset) {
   }
 
   if (g_planetNote.length() > 0) {
+    gfx.drawFastHLine(0, SCREEN_H - STATUS_H - 1, SCREEN_W, 1);
     u8g2.setFont(u8g2_font_5x7_tf);
     drawLegend((g_planetNote + " 4x:").c_str(), MARGIN_X, SCREEN_H - 1);
     u8g2.setFont(MAIN_FONT);
@@ -6575,15 +6577,14 @@ static int planetFindsKnown() {
 }
 
 // A surprise: mostly common things, and preferably something new.
-static void addPlanetFind(int siteIndex, bool daily) {
+static void addPlanetFind(int siteIndex, bool special) {
   PlanetExtra& x = g_planet.extra;
-  const bool special = daily && x.series % 7 == 0;   // a whole week
   const int roll = randomBelow(100);
   int from = 0, to = PLANET_FIND_RARE;
-  if (roll < (special ? 40 : 8)) { from = PLANET_FIND_LEGENDARY; to = PLANET_FINDS; }
-  else if (special || roll < 35) { from = PLANET_FIND_RARE; to = PLANET_FIND_LEGENDARY; }
+  if (roll < (special ? 15 : 3)) { from = PLANET_FIND_LEGENDARY; to = PLANET_FINDS; }
+  else if (special || roll < 25) { from = PLANET_FIND_RARE; to = PLANET_FIND_LEGENDARY; }
   int find = from + randomBelow(to - from);
-  if (x.finds[find] > 0 && randomBelow(4) != 0) {
+  if (x.finds[find] > 0 && randomBelow(2) != 0) {
     for (int k = 1; k < to - from; k++) {
       int other = from + (find - from + k) % (to - from);
       if (x.finds[other] == 0) { find = other; break; }
@@ -6592,7 +6593,7 @@ static void addPlanetFind(int siteIndex, bool daily) {
   if (x.finds[find] < 255) x.finds[find]++;
   if (x.news == 0) {
     x.news = find + 1;
-    x.newsDaily = daily ? 1 : 0;
+    x.newsDaily = special ? 1 : 0;
   } else {
     // If nobody looks for a long time, the rest is only in the album
     for (uint8_t& waiting : x.queue) {
@@ -6620,13 +6621,16 @@ static void countPlanetPages(int siteIndex, int pages) {
   }
   x.dayPages = min(60000, x.dayPages + pages);
   x.findLeft = x.findLeft > pages ? x.findLeft - pages : 0;
-  const bool goal = !x.dayDone && x.dayPages >= PLANET_DAY_PAGES;
-  if (goal) {
+  bool reward = false;
+  if (!x.dayDone && x.dayPages >= PLANET_DAY_PAGES) {
     x.dayDone = 1;
     x.series++;
+    reward = x.series % PLANET_FIND_SERIES == 0;
+  }
+  if (reward) {
     addPlanetFind(siteIndex, true);
   } else if (x.findLeft == 0) {
-    x.findLeft = PLANET_FIND_EVERY + randomBelow(21);
+    x.findLeft = PLANET_FIND_EVERY + randomBelow(41);
     addPlanetFind(siteIndex, false);
   }
 }
@@ -7650,10 +7654,7 @@ static void drawPlanetFind() {
   row(u8g2_font_helvB12_te, PLANET_FIND_NAMES[find], 15);
   row(u8g2_font_helvR08_te, x.finds[find] <= 1 ? String("Neu in deiner Sammlung") : "Schon " + String(x.finds[find]) + " mal gefunden", 12);
   row(u8g2_font_helvR08_te, String(planetFindsKnown()) + " von " + String(PLANET_FINDS) + " entdeckt", 17);
-  if (x.newsDaily) {
-    int series = planetSeries();
-    row(u8g2_font_helvB08_te, "Tagesziel! Serie: " + String(series) + (series == 1 ? " Tag" : " Tage"), 0);
-  }
+  if (x.newsDaily) row(u8g2_font_helvB08_te, "Für deine Serie!", 0);
   drawCenteredLegend("1x: weiterlesen", SCREEN_H - 2);
 }
 
