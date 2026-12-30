@@ -101,9 +101,12 @@ The selected entry scrolls to stay centered; up to six entries are visible at on
 
 ## Controls
 
+On the screen, dots stand for clicks and a bar for holding: ● = 1x, ●● = 2x, ●●● = 3x, ▬ = long click.
+
 | Where | Short click | Double click | Long click | Triple click |
 |---|---|---|---|---|
 | Reader | next page | previous page | save page as quote | → Books list (current book selected) |
+| Reader, 4 clicks | look at the reading planet (see below) | | | |
 | Books list | next entry | open book | delete book (asks first) | → Home |
 | Home | next entry | open entry | – | – |
 | Apps | next entry | open app | – | → Home |
@@ -121,11 +124,12 @@ Paging past the last page of a book asks whether the finished book should be del
 Home → **Apps** → **Leseplanet**. Artwork and idea come from [feedbackplanet](https://github.com/philippheldt/feedbackplanet). **Every book is a building site** on your planet, and six books fill a world.
 
 - **New book:** after about five pages the Pala offers three of 60 buildings and landmarks to choose from. Buildings you don't have yet come first.
-- **Growing:** the site grows with the progress in the book, in nine steps: five building stages, three trees and a bush. Each step is shown briefly while reading. When a plant is due, you pick it from three proposals.
+- **Growing:** the site grows with the progress in the book, in nine steps: five building stages, three trees and a bush. When a plant is due, you can pick it from three proposals.
+- **Reading is never interrupted:** news only shows up as a short line in place of the progress bar, for one page. After that a tiny house next to the bar reminds you. **Four quick clicks** show everything new, whenever you like; without news they show the building site. If you never look, the planet grows anyway: what is still open at the next step gets the first proposal. Only the last page of a book shows the planet by itself.
 - **New worlds:** with the seventh book the next world opens, and you choose what it is: green, winter, desert, sea, moon or night. After finishing a book the whole planet is shown.
 - **Finds:** every 30 to 50 pages a surprise turns up, from a cat to a stork. There are 24 (12 common, 8 rare, 4 very rare), collected in an album; up to three stay on the site of the book.
 - **Daily goal:** the first 10 pages of the day always bring a find and extend the series of days, every seventh day at least a rare one. The Pala has no calendar: a new day starts 18 hours after the first reading of the last one, and after 48 hours the series starts again.
-- **Buttons while choosing:** short click = next, double click = take it, triple click = later. The choice comes back with the next step and is always available in the app. **Long click** on a new building site excludes the text for good, e.g. a reading plan (deleting and uploading it again resets this).
+- **Buttons while choosing:** short click = next, double click = take it, triple click = later (in the app, until the next step). **Long click** on a building site while reading excludes the text for good, e.g. a reading plan (deleting and uploading it again resets this).
 - **Decay:** if you don't read anything for 3, 6 or 10 days, unfinished buildings fall into disrepair step by step. Reading 8 pages in that book renovates one step; until then the building doesn't grow. Finished buildings never decay. The lock screen wakes up briefly to show each new step. After an empty battery the days are counted from zero.
 - **Articles don't count:** texts below 60,000 characters get no building site and are not counted as finished books (`PLANET_MIN_BOOK_BYTES`).
 - **In the app:** short click leads through your worlds, the album and the statistics (progress, reading time, estimated time left, totals). Double click on a world shows its building sites up close (short click turns, double click goes back), long click turns the lock screen on or off.

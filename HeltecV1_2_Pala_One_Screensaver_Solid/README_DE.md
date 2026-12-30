@@ -93,9 +93,12 @@ Hat ein Buch keine erkannten Überschriften, zeigt die Kapitelansicht „No chap
 
 ## Bedienung
 
+Auf dem Display stehen Punkte für Klicks und ein Balken fürs Halten: ● = 1x, ●● = 2x, ●●● = 3x, ▬ = lang drücken.
+
 | Wo | Kurzer Klick | Doppelklick | Langer Klick | Triple-Klick |
 |---|---|---|---|---|
 | Lesemodus | nächste Seite | vorherige Seite | Seite als Zitat speichern | → Bücherliste (aktuelles Buch markiert) |
+| Lesemodus, 4 Klicks | Leseplanet ansehen (siehe unten) | | | |
 | Bücherliste | nächster Eintrag | Buch öffnen | Buch löschen (mit Rückfrage) | → Startseite |
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
 | Apps | nächster Eintrag | App öffnen | – | → Startseite |
@@ -113,11 +116,12 @@ Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig g
 Startseite → **Apps** → **Leseplanet**. Motive und Idee stammen aus [feedbackplanet](https://github.com/philippheldt/feedbackplanet). **Jedes Buch ist ein Bauplatz** auf deinem Planeten, und sechs Bücher füllen eine Welt.
 
 - **Neues Buch:** Nach etwa fünf Seiten schlägt der Pala drei von 60 Gebäuden und Sehenswürdigkeiten vor. Gebäude, die du noch nicht hast, kommen zuerst.
-- **Wachsen:** Der Bauplatz wächst mit dem Fortschritt im Buch, in neun Schritten: fünf Baustufen, drei Bäume und ein Busch. Jeder Schritt wird beim Lesen kurz gezeigt. Ist eine Pflanze dran, suchst du sie aus drei Vorschlägen aus.
+- **Wachsen:** Der Bauplatz wächst mit dem Fortschritt im Buch, in neun Schritten: fünf Baustufen, drei Bäume und ein Busch. Ist eine Pflanze dran, kannst du sie aus drei Vorschlägen aussuchen.
+- **Lesen wird nie unterbrochen:** Neues steht nur für eine Seite als kurze Zeile anstelle des Fortschrittsbalkens. Danach erinnert ein winziges Haus neben dem Balken daran. **Vier schnelle Klicks** zeigen alles Neue, wann immer du magst; gibt es nichts Neues, zeigen sie den Bauplatz. Schaust du nie nach, wächst der Planet trotzdem: Was beim nächsten Schritt noch offen ist, bekommt den ersten Vorschlag. Nur nach der letzten Seite eines Buchs erscheint der Planet von selbst.
 - **Neue Welten:** Mit dem siebten Buch öffnet sich die nächste Welt, und du wählst, welche: Grüne Welt, Winter-, Wüsten-, Meeres-, Mond- oder Nachtwelt. Nach jedem beendeten Buch siehst du den ganzen Planeten.
 - **Fundstücke:** Alle 30 bis 50 Seiten taucht eine Überraschung auf, von der Katze bis zum Storch. Es gibt 24 (12 häufige, 8 seltene, 4 ganz seltene), gesammelt in einem Album; bis zu drei bleiben auf dem Bauplatz des Buchs stehen.
 - **Tagesziel:** Die ersten 10 Seiten am Tag bringen immer ein Fundstück und verlängern deine Serie, an jedem siebten Tag mindestens ein seltenes. Der Pala hat keinen Kalender: Ein neuer Tag beginnt 18 Stunden nach dem ersten Lesen des letzten, nach 48 Stunden beginnt die Serie von vorn.
-- **Tasten bei der Auswahl:** kurzer Klick = weiter, Doppelklick = nehmen, Dreifachklick = später. Die Auswahl kommt beim nächsten Schritt wieder und ist jederzeit in der App möglich. **Halten** beim neuen Bauplatz schließt den Text dauerhaft aus, z. B. einen Leseplan (löschen und neu hochladen setzt das zurück).
+- **Tasten bei der Auswahl:** kurzer Klick = weiter, Doppelklick = nehmen, Dreifachklick = später (in der App, bis zum nächsten Schritt). **Halten** auf einem Bauplatz beim Lesen schließt den Text dauerhaft aus, z. B. einen Leseplan (löschen und neu hochladen setzt das zurück).
 - **Verfall:** Liest du 3, 6 oder 10 Tage gar nichts, verfallen nicht fertige Gebäude Schritt für Schritt. 8 gelesene Seiten in dem Buch renovieren eine Stufe; bis dahin wächst das Gebäude nicht weiter. Fertige Gebäude verfallen nie. Der Lockscreen wacht kurz auf, um jede neue Stufe zu zeigen. Nach leerem Akku beginnt die Zählung der Tage von vorn.
 - **Artikel zählen nicht:** Texte unter 60.000 Zeichen bekommen keinen Bauplatz und zählen nicht als beendetes Buch (`PLANET_MIN_BOOK_BYTES`).
 - **In der App:** Kurzer Klick führt durch deine Welten, das Album und die Zahlen (Fortschritt, Lesezeit, geschätzte Restzeit, Gesamtwerte). Doppelklick auf eine Welt zeigt ihre Bauplätze aus der Nähe (kurzer Klick dreht, Doppelklick zurück), Halten schaltet den Lockscreen an oder aus.
