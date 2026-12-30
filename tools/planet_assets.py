@@ -17,6 +17,8 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
 
+from planet_landmarks import LANDMARKS
+
 RADIUS = 190          # planet radius on the device
 SCALE = 0.47          # source px -> device px
 STEP = 26             # angle between two building sites
@@ -38,16 +40,18 @@ SKY = [("cloud1", "day1", (405, 185), 27, -67), ("cloud2", "day2", (128, 136), 2
        ("plane", "day2", (98, 98), 36, 52), ("moon", "dar1", (355, 384), 26, 0),
        ("satellite", "dar1", (244, 60), 28, 60)]
 
-# Flat source colours -> ink level: 0 black, 1 dark (50 %), 2 light (dots), 3 white
+# Flat source colours -> ink level: 0 black, 1 dark (50 %), 2 medium (25 %), 3 light (12 %), 4 white
 LEVELS = {
     0: "916d54 2a1e14 9b1e21 040019 5d7e8e 42745b 654c37 120e27 37281c 000002 b22830 5e422e "
        "544d4a 910000 648899 9c2b2d 423123 9a0c12 140d3c 7b5c46 487e63 1c150e 85654f 5c9277 9d765b b28362",
     1: "4d392a 433e68",
     2: "d83845 c9323d 89a5ae 76b093 6ca488 96b0b8",
-    3: "f8b382 e19c6a aec4cb ffffff e26f78 998f8b f3a872 d19870 e4a579 a5bcc4 c38f6a c6e3f0"}
+    3: "f8b382 e19c6a aec4cb e26f78 998f8b f3a872 d19870 e4a579 a5bcc4 c38f6a",
+    4: "ffffff c6e3f0"}
 # Images whose outline colour is a fill colour elsewhere
 OVERRIDES = {"ssh": "89a5ae a5bcc4", "ekf": "e19c6a d19870 c38f6a", "bft": "89a5ae 96b0b8",
-             "dar": "89a5ae"}
+             "dar": "89a5ae",
+             "aba": "89a5ae aec4cb a5bcc4 96b0b8", "scf": "89a5ae aec4cb a5bcc4 96b0b8", "ssr": "89a5ae aec4cb a5bcc4 96b0b8"}
 
 COLORS = [c for level in LEVELS.values() for c in level.split()]
 RGB = np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)] for c in COLORS])
@@ -76,12 +80,16 @@ def to_ink(levels, alpha, scale, angle):
     mask = cover > 0.5
     cover = np.maximum(cover, 0.01)
     yy, xx = np.mgrid[0:size, 0:size]
-    ink = tf(alpha & (levels == 0)) / cover > 0.45
+    ink = tf(alpha & (levels == 0)) / cover > 0.4
     ink |= (tf(alpha & (levels == 1)) / cover > 0.5) & ((xx + yy) % 2 == 0)
-    ink |= (tf(alpha & (levels == 2)) / cover > 0.6) & ((xx + 2 * yy) % 4 == 0) & (yy % 2 == 0)
-    # Always close the outline, e.g. for thin white parts of antennas
-    p = np.pad(mask, 1)
-    ink |= ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+    ink |= (tf(alpha & (levels == 2)) / cover > 0.6) & (xx % 2 == 0) & (yy % 2 == 0)
+    ink |= (tf(alpha & (levels == 3)) / cover > 0.6) & ((xx + 2 * yy) % 4 == 0) & (yy % 2 == 0)
+    # Every silhouette gets a solid 2 px outline, light ones would vanish otherwise
+    inner = mask
+    for _ in range(2):
+        p = np.pad(inner, 1)
+        inner = inner & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    ink |= ~inner
     ink &= mask
     ys, xs = np.where(mask)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
@@ -115,9 +123,13 @@ def main():
     base = os.path.join(sys.argv[1], "assets", "planet_assets")
     side = [-STEP, 0, STEP]
     jobs = []
-    for code, _ in BUILDINGS:
+    own = os.path.join(os.path.dirname(os.path.abspath(__file__)), "planet_landmarks")
+    # Saved planets refer to buildings by index: only append new ones
+    buildings = [(code, name, f"{base}/buildings") for code, name in BUILDINGS] + \
+                [(code, name, own) for code, name, _ in LANDMARKS]
+    for code, _, folder in buildings:
         for stage in range(1, 6):
-            jobs.append((on_horizon, f"{base}/buildings/{code}{stage}.png", side))
+            jobs.append((on_horizon, f"{folder}/{code}{stage}.png", side))
     for t, _ in TREES:
         jobs.append((on_horizon, f"{base}/trees_front/tree/{t}.png", TREE_ANGLES))
     for b, _ in BUSHES:
@@ -137,7 +149,7 @@ def main():
         lines = [",".join(str(b) for b in blob[i:i + 40]) for i in range(0, len(blob), 40)]
         return f"static const uint8_t {name}[] PROGMEM = {{\n" + ",\n".join(lines) + "\n};\n"
 
-    trees0 = len(BUILDINGS) * 5 * 3
+    trees0 = len(buildings) * 5 * 3
     bush0 = trees0 + len(TREES) * len(TREE_ANGLES)
     sky0 = bush0 + len(BUSHES) * 3
 
@@ -157,7 +169,7 @@ struct PlanetSprite {{
 
 static const int PLANET_RADIUS = {RADIUS};
 static const int PLANET_STEP = {STEP};
-static const int PLANET_BUILDINGS = {len(BUILDINGS)};   // sprites: building * 15 + stage * 3 + side
+static const int PLANET_BUILDINGS = {len(buildings)};   // sprites: building * 15 + stage * 3 + side
 static const int PLANET_TREES = {len(TREES)};
 static const int PLANET_TREES_AT = {trees0};
 static const int PLANET_TREE_ANGLE_COUNT = {len(TREE_ANGLES)};
@@ -166,7 +178,7 @@ static const int PLANET_BUSHES = {len(BUSHES)};
 static const int PLANET_BUSHES_AT = {bush0};   // bush * 3 + side
 static const int PLANET_SKY_AT = {sky0};   // {", ".join(s[0] for s in SKY)}
 static const int PLANET_BUSH_SHIFT = {round(RADIUS * math.sin(math.radians(5)))};   // bushes stand left of the centre
-static const char* const PLANET_BUILDING_NAMES[] = {{{names(BUILDINGS)}}};
+static const char* const PLANET_BUILDING_NAMES[] = {{{names([b[:2] for b in buildings])}}};
 static const char* const PLANET_TREE_NAMES[] = {{{names(TREES)}}};
 static const char* const PLANET_BUSH_NAMES[] = {{{names(BUSHES)}}};
 

@@ -66,6 +66,10 @@ static const uint32_t PLANET_MIN_READ_BYTES = 2000;    // read this much before 
 static const int PLANET_MAX_SITES = 100;
 static const int PLANET_MIN_RING = 4;           // the planet has room for at least this many
 static const uint8_t PLANET_OPEN = 255;         // not chosen yet
+static const uint32_t PLANET_MAGIC_V1 = 0x31544C50UL;   // same layout, but with a longer title
+static const int PLANET_MAX_DAMAGE = 3;
+static const uint32_t PLANET_DECAY_DAYS[PLANET_MAX_DAMAGE] = {3, 6, 10};   // without reading, per damage level
+static const int PLANET_REPAIR_PAGES = 8;       // pages to read per damage level
 static const int PLANET_UNITS_PER_SITE = 9;     // 5 building stages, 3 trees, 1 bush
 static const int PLANET_TOP = 70;               // highest point of the horizon
 
@@ -307,11 +311,15 @@ struct PlanetSite {
   uint8_t building = PLANET_OPEN;
   uint8_t shown = 0;                 // units already presented while reading
   uint8_t green[4] = {PLANET_OPEN, PLANET_OPEN, PLANET_OPEN, PLANET_OPEN};
-  char title[44] = "";
+  char title[40] = "";
+  uint8_t damage = 0;                // 0 = fine ... PLANET_MAX_DAMAGE = ruin
+  uint8_t repair = 0;                // pages read towards the next repair step
+  uint8_t repaired = 0;              // a repair step still has to be shown
+  uint8_t reserved = 0;
 };
 
 struct PlanetHeader {
-  uint32_t magic = 0x31544C50UL;     // "PLT1"
+  uint32_t magic = 0x32544C50UL;     // "PLT2"
   uint16_t count = 0;
   uint16_t last = 0;                 // site of the last read book
 };
@@ -615,6 +623,8 @@ static void drawSleepScreen();
 static void deleteBookFile(const String& path);
 static void enterBooksList(const String& selectPath);
 static void goToSleep();
+static void enterDeepSleep();
+static uint32_t planetSecondsToDecay();
 static void pollSerialUpload();
 static bool serialUploadActive();
 
@@ -5218,8 +5228,12 @@ static void goToSleep() {
     }
   }
   safeCloseCurrentBook();
-
   drawSleepScreen();
+  enterDeepSleep();
+}
+
+// The screen is drawn and everything is saved.
+static void enterDeepSleep() {
   delay(600);
 
   WiFi.softAPdisconnect(true);
@@ -5238,6 +5252,9 @@ static void goToSleep() {
   gpio_deep_sleep_hold_en();
 
   esp_sleep_enable_ext0_wakeup((gpio_num_t)BTN, 0);
+  // Wake up shortly to show the next damage level on the lock screen
+  uint32_t redrawIn = planetSecondsToDecay();
+  if (redrawIn > 0) esp_sleep_enable_timer_wakeup((uint64_t)redrawIn * 1000000ULL);
   delay(100);
   esp_deep_sleep_start();
 }
@@ -5292,6 +5309,12 @@ void setup() {
 
   prefs.begin("ereader", false);
   loadSettings();
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {
+    // Nobody pressed the button: only refresh the lock screen
+    drawSleepScreen();
+    enterDeepSleep();
+    return;
+  }
   loadBooks();
   registerWebRoutes();
   markUserActivity();
@@ -6327,7 +6350,7 @@ static void loadPlanet() {
   PlanetHeader head;
   size_t bytes = 0;
   bool ok = f.read((uint8_t*)&head, sizeof(head)) == sizeof(head) &&
-            head.magic == PlanetHeader().magic && head.count <= PLANET_MAX_SITES;
+            (head.magic == PlanetHeader().magic || head.magic == PLANET_MAGIC_V1) && head.count <= PLANET_MAX_SITES;
   if (ok) {
     bytes = head.count * sizeof(PlanetSite);
     ok = bytes == 0 || (size_t)f.read((uint8_t*)g_planet.sites, bytes) == bytes;
@@ -6337,13 +6360,16 @@ static void loadPlanet() {
   if (head.last >= head.count) head.last = 0;
   for (int i = 0; i < head.count; i++) {
     PlanetSite& site = g_planet.sites[i];
+    if (head.magic == PLANET_MAGIC_V1) site.damage = site.repair = site.repaired = site.reserved = 0;
     site.title[sizeof(site.title) - 1] = 0;
+    site.damage = min(site.damage, (uint8_t)PLANET_MAX_DAMAGE);
     site.permille = min(site.permille, (uint16_t)1000);
     if (site.building >= PLANET_BUILDINGS) site.building = PLANET_OPEN;
     for (int k = 0; k < 4; k++) {
       if (site.green[k] >= (k == UNIT_BUSH ? PLANET_BUSHES : PLANET_TREES)) site.green[k] = PLANET_OPEN;
     }
   }
+  head.magic = PlanetHeader().magic;
   g_planet.head = head;
 }
 
@@ -6393,8 +6419,57 @@ static bool planetCounts(const String& bookKey, uint32_t size) {
   return size >= PLANET_MIN_BOOK_BYTES && prefs.getInt((bookKey + "_n").c_str(), 0) != 1;
 }
 
+// Seconds since something was read. The clock runs through deep sleep; after a
+// power loss it starts at zero again, then the time counts from now on.
+static uint32_t planetIdleSeconds() {
+  uint32_t now = (uint32_t)time(nullptr);
+  uint32_t last = prefs.getUInt("planet_read", 0);
+  if (!prefs.isKey("planet_read") || last > now) {
+    prefs.putUInt("planet_read", now);
+    return 0;
+  }
+  return now - last;
+}
+
+// Without reading for some days, all unfinished buildings fall into disrepair.
+static void decayPlanet() {
+  loadPlanet();
+  uint32_t idle = planetIdleSeconds();
+  int level = 0;
+  while (level < PLANET_MAX_DAMAGE && idle >= PLANET_DECAY_DAYS[level] * 86400UL) level++;
+  bool changed = false;
+  for (int i = 0; i < g_planet.head.count; i++) {
+    PlanetSite& site = g_planet.sites[i];
+    if (site.permille >= 1000 || site.building == PLANET_OPEN || site.damage >= level) continue;
+    site.damage = level;
+    site.repair = 0;
+    site.repaired = 0;
+    changed = true;
+  }
+  if (changed) savePlanet();
+}
+
+// When the lock screen has to be drawn again because of the next damage level; 0 = never.
+static uint32_t planetSecondsToDecay() {
+  if (prefs.getInt("cfg_planet", 0) != 1) return 0;
+  loadPlanet();
+  if (g_planet.head.count == 0) return 0;
+  const PlanetSite& site = g_planet.sites[g_planet.head.last];
+  if (site.permille >= 1000 || site.building == PLANET_OPEN) return 0;
+  uint32_t idle = planetIdleSeconds();
+  for (int level = site.damage; level < PLANET_MAX_DAMAGE; level++) {
+    uint32_t due = PLANET_DECAY_DAYS[level] * 86400UL;
+    if (idle < due) return due - idle + 60;
+  }
+  return 0;
+}
+
 // Called by statsFlush() while the book is still open.
 static void updatePlanet() {
+  if (g_stats.pages > 0) {
+    decayPlanet();
+    prefs.putUInt("planet_read", (uint32_t)time(nullptr));
+  }
   uint32_t size = g_reader.file ? (uint32_t)g_reader.file.size() : 0;
   if (!planetCounts(g_reader.currentBookKey, size)) return;
 
@@ -6415,6 +6490,20 @@ static void updatePlanet() {
   uint16_t permille = book.finished ? 1000 : (uint16_t)min((uint64_t)999, (uint64_t)furthest * 1000 / size);
   if (permille > site.permille) {
     site.permille = permille;
+    changed = true;
+  }
+  if (book.finished) {
+    if (site.damage > 0) changed = true;
+    site.damage = site.repair = site.repaired = 0;
+  } else if (site.damage > 0 && g_stats.pages > 0) {
+    // Renovate first, then the building goes on growing.
+    int pages = site.repair + g_stats.pages;
+    while (site.damage > 0 && pages >= PLANET_REPAIR_PAGES) {
+      pages -= PLANET_REPAIR_PAGES;
+      site.damage--;
+      site.repaired = 1;
+    }
+    site.repair = site.damage > 0 ? pages : 0;
     changed = true;
   }
   if (g_planet.head.last != i) {
@@ -6441,7 +6530,9 @@ static PlanetUnit planetUnitType(int u) {
 
 // The first unit is there from the start, the last one when the book is finished.
 static int planetUnits(const PlanetSite& site) {
-  return 1 + (int)site.permille * (PLANET_UNITS_PER_SITE - 1) / 1000;
+  int units = 1 + (int)site.permille * (PLANET_UNITS_PER_SITE - 1) / 1000;
+  if (site.damage > 0 && site.shown > 0) units = min(units, (int)site.shown);   // no progress on a ruin
+  return units;
 }
 
 static int planetStage(const PlanetSite& site) {
@@ -6453,6 +6544,7 @@ static int planetStage(const PlanetSite& site) {
 // The next thing the reader can choose for this site, -1 if there is none.
 static int planetOpenSlot(const PlanetSite& site, uint8_t skipped) {
   if (site.building == PLANET_OPEN) return (skipped & (1 << UNIT_STAGE)) ? -1 : UNIT_STAGE;
+  if (site.damage > 0) return -1;
   for (int u = 0; u < planetUnits(site); u++) {
     int type = planetUnitType(u);
     if (type != UNIT_STAGE && site.green[type] == PLANET_OPEN && !(skipped & (1 << type))) return type;
@@ -6488,6 +6580,124 @@ static void drawPlanetTree(int tree, int angle, int cx, int cy) {
       drawPlanetSprite(PLANET_TREES_AT + tree * PLANET_TREE_ANGLE_COUNT + i, cx, cy);
       return;
     }
+  }
+}
+
+// Point u to the right and v above the ground of a site that is turned by angle.
+static void planetPoint(int angle, float u, float v, int cx, int cy, int& x, int& y) {
+  float a = angle * DEG_TO_RAD;
+  x = cx + (int)roundf(u * cosf(a) + (PLANET_RADIUS + v) * sinf(a));
+  y = cy + (int)roundf(u * sinf(a) - (PLANET_RADIUS + v) * cosf(a));
+}
+
+static void drawPlanetLine(int angle, float u0, float v0, float u1, float v1, int cx, int cy) {
+  int x0, y0, x1, y1;
+  planetPoint(angle, u0, v0, cx, cy, x0, y0);
+  planetPoint(angle, u1, v1, cx, cy, x1, y1);
+  gfx.drawLine(x0, y0, x1, y1, 1);
+  gfx.drawLine(x0 + 1, y0, x1 + 1, y1, 1);
+}
+
+static void drawBareTree(int angle, int cx, int cy) {
+  static const int8_t lines[][4] = {{0, -2, 0, 23}, {0, 9, -7, 17}, {0, 12, 7, 20}, {0, 17, -4, 24}, {-4, 13, -8, 13}, {4, 17, 8, 15}};
+  for (const auto& l : lines) drawPlanetLine(angle, l[0], l[1], l[2], l[3], cx, cy);
+}
+
+// Zigzag between -1 and 1
+static float planetZigzag(float at, float period) {
+  float f = at / period;
+  f -= floorf(f);
+  return f < 0.5f ? 4 * f - 1 : 3 - 4 * f;
+}
+
+// Ruins are not separate pictures: the finished sprite gets cracks, holes, a
+// broken top and boards, depending on the damage level.
+static void drawDamagedBuilding(int index, int angle, int damage, uint32_t seed, int cx, int cy) {
+  PlanetSprite sp;
+  memcpy_P(&sp, &planetSprites[index], sizeof(sp));
+  const uint8_t* ink = planetSpriteData + sp.offset;
+  const int stride = (sp.w + 7) / 8;
+  const uint8_t* mask = ink + stride * sp.h;
+  const float c = cosf(angle * DEG_TO_RAD), s = sinf(angle * DEG_TO_RAD);
+  auto isSet = [&](const uint8_t* bits, int x, int y) {
+    return (pgm_read_byte(bits + y * stride + x / 8) & (0x80 >> (x % 8))) != 0;
+  };
+  auto uOf = [&](int x, int y) { return (sp.dx + x) * c + (sp.dy + y) * s; };
+  auto vOf = [&](int x, int y) { return (sp.dx + x) * s - (sp.dy + y) * c - PLANET_RADIUS; };
+
+  float left = 99, right = -99, height = 0;
+  for (int y = 0; y < sp.h; y++) {
+    for (int x = 0; x < sp.w; x++) {
+      if (!isSet(mask, x, y)) continue;
+      left = min(left, uOf(x, y));
+      right = max(right, uOf(x, y));
+      height = max(height, vOf(x, y));
+    }
+  }
+  const float width = right - left;
+  const float mid = (left + right) / 2;
+  const float side = (planetHash(seed, 1) & 1) ? 1 : -1;   // which side suffers more
+  const bool big = height > 18;
+
+  static const float lost[] = {0, 0.06f, 0.2f, 0.36f};
+  const float cut = height * (1 - (big ? lost[damage] : 0));
+  const float slope = big ? height * 0.09f * damage : 0;
+  const float boardW = constrain(width * 0.16f, 4.0f, 7.0f), boardH = boardW * 0.8f;
+  const float boardU = mid - side * width * 0.2f, boardV = max(boardH + 3, cut * 0.32f);
+  const float holeR = damage >= 3 && big ? constrain(width * 0.13f, 3.5f, 6.5f) : 0;
+  const float holeU = mid + side * width * 0.17f, holeV = cut * 0.36f;
+  const int cracks = damage >= 3 && width > 30 ? 2 : 1;
+
+  for (int y = 0; y < sp.h; y++) {
+    for (int x = 0; x < sp.w; x++) {
+      if (!isSet(mask, x, y)) continue;
+      const float u = uOf(x, y), v = vOf(x, y);
+      // Broken top: large teeth, lower on the weaker side
+      const float top = cut - slope * 2 * side * (u - mid) / width + 0.05f * height * planetZigzag(u + 3, 9);
+      if (big && v > top) continue;
+      bool black = isSet(ink, x, y);
+      if (big && damage >= 2 && top - v < 2.6f) black = true;
+
+      // Bold cracks; the light rim keeps them visible on dark walls
+      for (int i = 0; i < cracks; i++) {
+        const float at = mid + side * width * (i == 0 ? 0.12f : -0.3f);
+        const float from = big ? cut * (i == 0 ? 1.0f : 0.95f) : height;
+        const float len = height * (i == 0 ? 0.3f + 0.1f * damage : 0.35f);
+        if (v > from || v < from - len) continue;
+        const float d = fabsf(u - at - 2.8f * planetZigzag(v, 11));
+        const float thick = 0.5f + 0.9f * (v - from + len) / len;   // thins out downwards
+        if (d < thick) black = true;
+        else if (d < thick + 1.5f) black = false;
+      }
+
+      // Hole through which the sky can be seen
+      if (holeR > 0) {
+        const float du = u - holeU, dv = v - holeV;
+        const float d = sqrtf(du * du + dv * dv) + 0.9f * planetZigzag(atan2f(dv, du), 1.26f);
+        if (d < holeR) continue;
+        if (d < holeR + 2) black = true;
+      }
+
+      // Window with two boards nailed across
+      if (damage >= 2 && big) {
+        const float du = fabsf(u - boardU), dv = fabsf(v - boardV);
+        if (du < boardW && dv < boardH) black = fabsf(du * boardH - dv * boardW) > 1.4f * boardW;
+        else if (du < boardW + 1.5f && dv < boardH + 1.5f) black = false;
+      }
+      gfx.drawPixel(cx + sp.dx + x, cy + sp.dy + y, black ? 1 : 0);
+    }
+  }
+
+  // Rubble
+  for (int i = 0; i < damage + 1; i++) {
+    int x, y;
+    planetPoint(angle, mid + side * (width / 2 + 3 + 4.5f * i), 1, cx, cy, x, y);
+    const int r = i == 0 && damage > 1 ? 3 : 2;
+    gfx.fillCircle(x, y - r + 1, r, 1);
+    if (r > 2) gfx.fillRect(x - 1, y - r, 2, 2, 0);
+  }
+  if (damage >= 3) {
+    for (int k = -1; k <= 1; k++) drawPlanetLine(angle, mid - side * width * 0.3f, 0, mid - side * width * 0.3f + k * 4, 8 - abs(k) * 2, cx, cy);
   }
 }
 
@@ -6537,21 +6747,29 @@ static void drawPlanetScene(int center) {
     if (!at[k] || at[k]->green[type] == PLANET_OPEN) return -1;
     return at[k]->green[type];
   };
+  auto tree = [&](int k, PlanetUnit type, int angle) {
+    if (at[k]->damage >= PLANET_MAX_DAMAGE) drawBareTree(angle, cx, cy);
+    else drawPlanetTree(green(k, type), angle, cx, cy);
+  };
 
   drawPlanetSky();
   // Back to front: trees, buildings, trees between the sites, planet, bushes
   for (int k = 1; k < 4; k++) {
     int angle = (k - 2) * PLANET_STEP;
-    if (green(k, UNIT_TREE_LEFT) >= 0) drawPlanetTree(green(k, UNIT_TREE_LEFT), angle - 9, cx, cy);
-    if (green(k, UNIT_TREE_RIGHT) >= 0) drawPlanetTree(green(k, UNIT_TREE_RIGHT), angle + 9, cx, cy);
+    if (green(k, UNIT_TREE_LEFT) >= 0) tree(k, UNIT_TREE_LEFT, angle - 9);
+    if (green(k, UNIT_TREE_RIGHT) >= 0) tree(k, UNIT_TREE_RIGHT, angle + 9);
   }
   for (int k = 1; k < 4; k++) {
     if (!at[k]) continue;
     if (at[k]->building == PLANET_OPEN) drawPlanetSign((k - 2) * PLANET_STEP, cx, cy);
-    else drawPlanetSprite(at[k]->building * 15 + (planetStage(*at[k]) - 1) * 3 + k - 1, cx, cy);
+    else {
+      int sprite = at[k]->building * 15 + (planetStage(*at[k]) - 1) * 3 + k - 1;
+      if (at[k]->damage > 0) drawDamagedBuilding(sprite, (k - 2) * PLANET_STEP, at[k]->damage, at[k]->book, cx, cy);
+      else drawPlanetSprite(sprite, cx, cy);
+    }
   }
   for (int k = 0; k < 4; k++) {
-    if (green(k, UNIT_TREE_BETWEEN) >= 0) drawPlanetTree(green(k, UNIT_TREE_BETWEEN), (k - 2) * PLANET_STEP + 13, cx, cy);
+    if (green(k, UNIT_TREE_BETWEEN) >= 0) tree(k, UNIT_TREE_BETWEEN, (k - 2) * PLANET_STEP + 13);
   }
   gfx.fillCircle(cx, cy, PLANET_RADIUS, 1);
   gfx.fillCircle(cx, cy, PLANET_RADIUS - 3, 0);
@@ -6572,9 +6790,14 @@ static void drawPlanetText(const uint8_t* font, const String& textIn, int baseli
   u8g2.print(text.c_str());
 }
 
+static int planetRepairPages(const PlanetSite& site) {
+  return max(1, site.damage * PLANET_REPAIR_PAGES - site.repair);
+}
+
 static String planetSiteLabel(const PlanetSite& site) {
   if (site.building == PLANET_OPEN) return "Such dir aus, was hier entsteht!";
   String name = PLANET_BUILDING_NAMES[site.building];
+  if (site.damage > 0) return "Baufällig! Lies noch " + String(planetRepairPages(site)) + " Seiten";
   if (site.permille >= 1000) return name + ", fertig gebaut";
   return name + ", " + String((int)site.permille / 10) + "% gelesen";
 }
@@ -6595,12 +6818,13 @@ static void drawPlanetView(int center, const String& news, const char* legend) {
 
 // Shows the site of the last read book.
 static void drawPlanetLockScreen() {
-  loadPlanet();
+  decayPlanet();
   updateBatteryCached(false);
   drawPlanetScene(g_planet.head.last);
   bool empty = g_planet.head.count == 0;
   const PlanetSite& site = g_planet.sites[g_planet.head.last];
   String line = empty ? String("PALA") : String((int)site.permille / 10) + "% gelesen";
+  if (!empty && site.damage > 0) line = "Baufällig, noch " + String(planetRepairPages(site)) + " Seiten";
   if (g_battery.valid) {
     line += g_battery.pctShown < 10 ? String("   Bitte laden! ") : String("   Akku ");
     line += String(g_battery.pctShown) + "%";
@@ -6623,7 +6847,7 @@ static void drawPlanet() {
 }
 
 static void enterPlanet() {
-  loadPlanet();
+  decayPlanet();
   mode = MODE_PLANET;
   g_planetSite = g_planet.head.last;
   g_planetNews = "";
@@ -6660,7 +6884,8 @@ static void handleModePlanet() {
 // Called after turning a page. Returns true if the planet took over the screen.
 static bool planetInterrupt(bool atEnd) {
   int i = findPlanetSite(g_reader.currentBookKey);
-  if (i < 0 || g_planet.sites[i].shown >= planetUnits(g_planet.sites[i])) return false;
+  if (i < 0) return false;
+  if (g_planet.sites[i].shown >= planetUnits(g_planet.sites[i]) && !g_planet.sites[i].repaired) return false;
   g_build = BuildState();
   g_build.site = i;
   g_build.inReader = true;
@@ -6731,6 +6956,8 @@ static String buildNews() {
   const PlanetSite& site = g_planet.sites[g_build.site];
   int units = planetUnits(site);
   String name = PLANET_BUILDING_NAMES[site.building];
+  if (site.damage > 0) return "Renoviert! Noch " + String(planetRepairPages(site)) + " Seiten bis alles steht";
+  if (site.repaired) return name + ": wieder wie neu!";
   if (units >= PLANET_UNITS_PER_SITE) return "Geschafft! Fertig: " + name;
   if (site.shown == 0) return "Baubeginn: " + name;
   PlanetUnit type = planetUnitType(units - 1);
@@ -6757,7 +6984,9 @@ static void leaveBuild() {
   }
   if (g_build.site < g_planet.head.count) {
     PlanetSite& site = g_planet.sites[g_build.site];
-    site.shown = planetUnits(site);
+    // New units since the renovation get their own screen on the next page
+    if (site.repaired) site.repaired = 0;
+    else site.shown = planetUnits(site);
     savePlanet();
   }
   mode = MODE_READER;
@@ -6771,7 +7000,8 @@ static void leaveBuild() {
 
 // Next open choice; after that the planet with the news (only while reading).
 static void buildNext() {
-  int slot = planetOpenSlot(g_planet.sites[g_build.site], g_build.skipped);
+  const PlanetSite& site = g_planet.sites[g_build.site];
+  int slot = g_build.inReader && site.repaired ? -1 : planetOpenSlot(site, g_build.skipped);
   g_build.choosing = slot >= 0;
   if (g_build.choosing) {
     g_build.slot = slot;
