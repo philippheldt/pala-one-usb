@@ -102,7 +102,7 @@ Auf dem Display stehen Punkte für Klicks und ein Balken fürs Halten: ● = 1x,
 | Bücherliste | nächster Eintrag | Buch öffnen | Buch löschen (mit Rückfrage) | → Startseite |
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
 | Apps | nächster Eintrag | App öffnen | – | → Startseite |
-| Leseplanet | nächste Seite / drehen | näher ansehen / zurück | Lockscreen an/aus | → Apps |
+| Leseplanet | nächste Seite / drehen | näher ansehen / zurück | Lockscreen: Planet/Standard | → Apps |
 | Pig: im Spiel | würfeln | Topf sichern | neues Spiel (mit Rückfrage) | Spiel bleibt erhalten → Apps |
 | Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Apps |
 | Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Apps |
@@ -124,8 +124,8 @@ Startseite → **Apps** → **Leseplanet**. Motive und Idee stammen aus [feedbac
 - **Tasten bei der Auswahl:** kurzer Klick = weiter, Doppelklick = nehmen, Dreifachklick = später (in der App, bis zum nächsten Schritt). **Halten** auf einem Bauplatz beim Lesen schließt den Text dauerhaft aus, z. B. einen Leseplan (löschen und neu hochladen setzt das zurück).
 - **Verfall:** Liest du 3, 6 oder 10 Tage gar nichts, verfallen nicht fertige Gebäude Schritt für Schritt. 8 gelesene Seiten in dem Buch renovieren eine Stufe; bis dahin wächst das Gebäude nicht weiter. Fertige Gebäude verfallen nie. Der Lockscreen wacht kurz auf, um jede neue Stufe zu zeigen. Nach leerem Akku beginnt die Zählung der Tage von vorn.
 - **Artikel zählen nicht:** Texte unter 60.000 Zeichen bekommen keinen Bauplatz und zählen nicht als beendetes Buch (`PLANET_MIN_BOOK_BYTES`).
-- **In der App:** Kurzer Klick führt durch deine Welten, das Album und die Zahlen (Fortschritt, Lesezeit, geschätzte Restzeit, Gesamtwerte). Doppelklick auf eine Welt zeigt ihre Bauplätze aus der Nähe (kurzer Klick dreht, Doppelklick zurück), Halten schaltet den Lockscreen an oder aus.
-- **Lockscreen:** Zeigt den Bauplatz des zuletzt gelesenen Buchs, den Titel und einen feinen Fortschrittsbalken (dazu einen Hinweis bei Akku unter 10 %) und hat Vorrang vor `/sleep.bin`.
+- **In der App:** Kurzer Klick führt durch deine Welten, das Album und die Zahlen (Fortschritt, Lesezeit, geschätzte Restzeit, Gesamtwerte). Doppelklick auf eine Welt zeigt ihre Bauplätze aus der Nähe (kurzer Klick dreht, Doppelklick zurück), Halten wechselt zwischen Planet und Standard-Lockscreen.
+- **Lockscreen:** Der Planet ist von Anfang an der Lockscreen. Wer das nicht möchte, holt mit Halten in der App den Standard zurück (eigenes `/sleep.bin` oder das Logo). Er zeigt den Bauplatz des zuletzt gelesenen Buchs, den Titel und einen feinen Fortschrittsbalken (dazu einen Hinweis bei Akku unter 10 %). Ein eigenes Sperrbild erscheint nur, wenn der Planet ausgeschaltet ist.
 - Der Himmel füllt sich mit allem, was du baust, mit einem Stern pro beendetem Buch der Welt. Bauplätze bleiben, auch wenn ein Buch gelöscht wird. Platz ist für 100 Bücher; nur ein Factory Reset löscht die Planeten.
 - Lesezeit: Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit.
 - Die Motive in `include/pala_planet_assets.h` erzeugt `tools/planet_assets.py <Pfad zu feedbackplanet>`. Die 20 zusätzlichen Sehenswürdigkeiten zeichnet `tools/planet_landmarks.py`, 20 weitere Gebäude und die Fundstücke `tools/planet_fantasy.py` (für beides `planet_landmarks.py` starten). Gespeicherte Planeten merken sich Gebäude und Fundstücke nach Position, neue also nur anhängen; die Bilder in `tools/planet_landmarks/` passen auch in feedbackplanet selbst.

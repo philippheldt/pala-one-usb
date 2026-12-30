@@ -629,6 +629,7 @@ static void updatePlanet();
 static void renamePlanetSite(const String& oldKey, const String& newKey, const String& title);
 static bool planetInterrupt(bool atEnd);
 static bool planetPending();
+static bool planetLockScreenOn();
 static bool planetCanExclude();
 extern String g_planetNote;
 static bool planetCounts(const String& bookKey, uint32_t size);
@@ -2549,7 +2550,10 @@ static void drawStatusBar(uint32_t startOffset) {
   }
 
   if (g_planetNote.length() > 0) {
-    gfx.drawFastHLine(0, SCREEN_H - STATUS_H - 1, SCREEN_W, 1);
+    // Some font settings fill the page to the last row: then one row lower
+    const LayoutMetrics& m = getMetrics();
+    const bool tight = m.maxLines * m.lineH - g_settings.lineGap >= SCREEN_H - STATUS_H - 1;
+    gfx.drawFastHLine(0, SCREEN_H - STATUS_H - (tight ? 0 : 1), SCREEN_W, 1);
     u8g2.setFont(u8g2_font_5x7_tf);
     drawLegend((g_planetNote + " 4x:").c_str(), MARGIN_X, SCREEN_H - 1);
     u8g2.setFont(MAIN_FONT);
@@ -5279,7 +5283,7 @@ static void drawSleepScreen() {
   display.clear();
   beginPageCanvas();
 
-  if (prefs.getInt("cfg_planet", 0) == 1) {
+  if (planetLockScreenOn()) {
     drawPlanetLockScreen();
     display.update();
     return;
@@ -6665,9 +6669,14 @@ static void decayPlanet() {
   if (changed) savePlanet();
 }
 
+// On unless switched off in the app; then /sleep.bin or the logo is shown.
+static bool planetLockScreenOn() {
+  return prefs.getInt("cfg_planet", 1) == 1;
+}
+
 // When the lock screen has to be drawn again because of the next damage level; 0 = never.
 static uint32_t planetSecondsToDecay() {
-  if (prefs.getInt("cfg_planet", 0) != 1) return 0;
+  if (!planetLockScreenOn()) return 0;
   loadPlanet();
   if (g_planet.head.count == 0) return 0;
   const PlanetSite& site = g_planet.sites[g_planet.head.last];
@@ -7401,9 +7410,9 @@ static void handleModePlanet() {
     }
     drawPlanet();
   } else if (btns.longClick) {
-    bool on = prefs.getInt("cfg_planet", 0) != 1;
+    bool on = !planetLockScreenOn();
     prefs.putInt("cfg_planet", on ? 1 : 0);
-    g_planetNews = on ? "Lockscreen ist an" : "Lockscreen ist aus";
+    g_planetNews = on ? "Lockscreen: Planet" : "Lockscreen: Standard";
     if (!g_planetZoom && g_planetPage >= planetWorldCount()) g_planetPage = 0;
     drawPlanet();
   }

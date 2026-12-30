@@ -701,5 +701,5 @@ FINDS = [("Katze", cat), ("Hund", dog), ("Ente", duck), ("Igel", hedgehog), ("Bl
          ("Laterne", lamp), ("Briefkasten", mailbox), ("Fliegenpilz", toadstool), ("Schaf", sheep),
          ("Bücherstapel", books), ("Schnecke", snail),
          ("Fuchs", fox), ("Eule", owl), ("Pinguin", penguin), ("Zelt", tent), ("Lagerfeuer", campfire), ("Brunnen", well),
-         ("Schneemann", snowman), ("Heißluftballon", balloon),
+         ("Schneemann", snowman), ("Ballon", balloon),
          ("Reh", deer), ("Storch", stork), ("Fahrrad", bicycle), ("Pferd", horse)]
