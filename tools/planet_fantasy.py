@@ -653,45 +653,47 @@ def balloon(a):
     a.box(-6, 0, 6, 9, BROWN, O_DARK, 4)
 
 
-def ufo(a):
-    a.line([(-13, 14), (-18, 0)], O_DARK, 4)
-    a.line([(13, 14), (18, 0)], O_DARK, 4)
-    a.poly(arc(0, 23, 12, 0, 180, 16, 17), WHITE, O_DARK, 4)
-    a.oval(0, 31, 3.5, 4.5, O_DARK, O_DARK, 1)
-    a.oval(0, 19, 27, 8, GREY, O_DARK, 4)
-    for x in (-15, 0, 15):
-        a.oval(x, 18, 2.4, 2.4, WHITE, WHITE, 1.5)
+def deer(a):
+    for x in (-7, -2, 11, 16):
+        a.line([(x, 0), (x, 14)], O_DARK, 4)
+    a.poly([(-10, 13), (17, 13), (20, 22), (16, 26), (-4, 25)], PEACH, O_DARK, 4)
+    a.poly([(-10, 14), (-2, 25), (-7, 37), (-13, 39), (-23, 33), (-22, 29), (-14, 29)], PEACH, O_DARK, 4)
+    a.line([(-9, 38), (-3, 43)], O_DARK, 4)
+    a.line([(-13, 39), (-13, 52)], O_DARK, 3)
+    a.line([(-13, 45), (-19, 50)], O_DARK, 3)
+    a.oval(-14, 34, 1, 1, O_DARK, O_DARK, 2)
 
 
-def robot(a):
-    a.line([(0, 40), (0, 48)], O_DARK, 3.5)
-    a.oval(0, 48, 2, 2, O_DARK, O_DARK, 2)
-    a.box(-11, 27, 11, 41, WHITE, O_DARK, 4)
-    a.box(-14, 7, 14, 25, GREY, O_DARK, 4)
-    for x in (-5, 5):
-        a.oval(x, 34, 2, 2, O_DARK, O_DARK, 2)
-        a.line([(x * 1.4, 0), (x * 1.4, 6)], O_DARK, 5)
-    for x in (-20, 20):
-        a.line([(x * .75, 21), (x, 11)], O_DARK, 4.5)
-    a.line([(-6, 17), (6, 17)], WHITE, 3)
+def stork(a):
+    a.line([(1, 0), (1, 18)], O_DARK, 3.5)
+    a.line([(8, 18), (8, 9), (2, 9)], O_DARK, 3.5)
+    a.poly([(-8, 20), (0, 16), (14, 18), (22, 24), (6, 31), (-6, 30)], WHITE, O_DARK, 4)
+    a.poly([(8, 19), (25, 22), (14, 27)], O_DARK, O_DARK, 3)
+    a.poly([(-9, 24), (-3, 29), (-7, 41), (-13, 41)], WHITE, O_DARK, 4)
+    a.oval(-11, 44, 5, 5, WHITE, O_DARK, 4)
+    a.line([(-16, 43), (-30, 37)], O_DARK, 4)
+    a.oval(-12, 45, .8, .8, O_DARK, O_DARK, 1.5)
 
 
-def dragon(a):
-    a.poly([(6, 26), (30, 46), (30, 28), (22, 24), (24, 16), (10, 14)], WHITE, O_DARK, 4)
-    a.poly([(-10, 0), (14, 0), (28, 3), (16, 12), (8, 24), (-6, 26), (-12, 12)], GREEN, O_DARK, 4)
-    a.poly([(-28, 26), (-12, 24), (-2, 28), (-2, 38), (-8, 47), (-10, 39), (-18, 38), (-28, 33)], GREEN, O_DARK, 4)
-    a.oval(-13, 33, 1.3, 1.3, O_DARK, O_DARK, 2)
+def bicycle(a):
+    for x in (-17, 17):
+        a.oval(x, 11, 11, 11, WHITE, O_DARK, 4)
+        a.oval(x, 11, 1, 1, O_DARK, O_DARK, 2)
+    a.line([(17, 11), (8, 27), (-11, 27), (0, 11), (17, 11)], O_DARK, 4)
+    a.line([(0, 11), (10, 32)], O_DARK, 4)
+    a.line([(5, 33), (15, 33)], O_DARK, 5)
+    a.line([(-17, 11), (-10, 34), (-17, 36)], O_DARK, 4)
 
 
-def unicorn(a):
-    a.line([(17, 22), (26, 10)], O_DARK, 6)
-    for x in (-8, -2, 9, 15):
-        a.line([(x, 0), (x, 12)], O_DARK, 4)
-    a.box(-10, 11, 17, 24, WHITE, O_DARK, 4)
-    a.poly([(-12, 18), (-2, 24), (-6, 40), (-15, 40), (-26, 30), (-22, 25), (-14, 28)], WHITE, O_DARK, 4)
-    a.line([(-12, 41), (-19, 53)], O_DARK, 4)
-    a.line([(-4, 40), (1, 26)], O_DARK, 6)
-    a.oval(-15, 34, 1, 1, O_DARK, O_DARK, 2)
+def horse(a):
+    a.line([(18, 24), (25, 20), (26, 8)], O_DARK, 6)
+    for x in (-8, -2, 11, 17):
+        a.line([(x, 0), (x, 13)], O_DARK, 4.5)
+    a.poly([(-11, 12), (18, 12), (20, 24), (14, 27), (-3, 26)], BROWN, O_DARK, 4)
+    a.poly([(-12, 14), (-1, 27), (-5, 42), (-12, 43), (-26, 31), (-22, 26), (-14, 29)], BROWN, O_DARK, 4)
+    a.line([(-8, 43), (-7, 48)], O_DARK, 4)
+    a.line([(-3, 43), (3, 28)], O_DARK, 6)
+    a.oval(-13, 36, 1, 1, WHITE, WHITE, 1.5)
 
 
 # Common, rare (from index 12), legendary (from index 20)
@@ -700,4 +702,4 @@ FINDS = [("Katze", cat), ("Hund", dog), ("Ente", duck), ("Igel", hedgehog), ("Bl
          ("Bücherstapel", books), ("Schnecke", snail),
          ("Fuchs", fox), ("Eule", owl), ("Pinguin", penguin), ("Zelt", tent), ("Lagerfeuer", campfire), ("Brunnen", well),
          ("Schneemann", snowman), ("Heißluftballon", balloon),
-         ("UFO", ufo), ("Roboter", robot), ("Drache", dragon), ("Einhorn", unicorn)]
+         ("Reh", deer), ("Storch", stork), ("Fahrrad", bicycle), ("Pferd", horse)]

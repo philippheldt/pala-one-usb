@@ -7397,7 +7397,7 @@ static String buildNews() {
   const PlanetSite& site = g_planet.sites[g_build.site];
   int units = planetUnits(site);
   String name = PLANET_BUILDING_NAMES[site.building];
-  if (site.damage > 0) return "Renoviert! Noch " + String(planetRepairPages(site)) + " Seiten bis alles steht";
+  if (site.damage > 0) return "Renoviert! Noch " + String(planetRepairPages(site)) + " Seiten";
   if (site.repaired) return name + ": wieder wie neu!";
   if (units >= PLANET_UNITS_PER_SITE) return "Geschafft! Fertig: " + name;
   if (site.shown == 0) return "Baubeginn: " + name;
