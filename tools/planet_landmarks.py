@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Draw extra landmarks for the reading planet in the style of feedbackplanet.
+"""Draw extra buildings and small finds for the reading planet in the style of feedbackplanet.
 
 Usage: python3 tools/planet_landmarks.py
-Writes tools/planet_landmarks/<code><1-5>.png: 500x500 px, transparent, with the
+Writes tools/planet_landmarks/<code><1-5>.png and find_<nn>.png: 500x500 px, transparent, with the
 same position, palette and five building stages as feedbackplanet's own
 buildings, so they can be used there as well. planet_assets.py turns them into
 e-paper sprites.
@@ -13,6 +13,8 @@ import math
 import os
 
 from PIL import Image, ImageDraw
+
+from planet_fantasy import FANTASY, FINDS
 
 SS = 6                       # supersampling
 W, H, GROUND = 200, 170, 143  # drawing area; ground line in the 500 px image
@@ -505,17 +507,25 @@ LANDMARKS = [("bbn", "Big Ben", big_ben), ("lib", "Freiheitsstatue", liberty), (
              ("bas", "Basilius-Kathedrale", basil), ("spn", "Space Needle", space_needle)]
 
 
+def save(art, path):
+    small = art.img.resize((W, H), Image.LANCZOS)
+    full = Image.new("RGBA", (500, 500), (0, 0, 0, 0))
+    full.paste(small, (250 - W // 2, 0))
+    full.save(path, optimize=True)
+
+
 def main():
     target = os.path.join(os.path.dirname(os.path.abspath(__file__)), "planet_landmarks")
     os.makedirs(target, exist_ok=True)
-    for code, _, draw in LANDMARKS:
+    for code, _, draw in LANDMARKS + FANTASY:
         for stage in range(1, 6):
             art = Art()
             draw(art, stage)
-            small = art.img.resize((W, H), Image.LANCZOS)
-            full = Image.new("RGBA", (500, 500), (0, 0, 0, 0))
-            full.paste(small, (250 - W // 2, 0))
-            full.save(os.path.join(target, f"{code}{stage}.png"), optimize=True)
+            save(art, os.path.join(target, f"{code}{stage}.png"))
+    for i, (_, draw) in enumerate(FINDS):
+        art = Art()
+        draw(art)
+        save(art, os.path.join(target, f"find_{i:02}.png"))
 
 
 if __name__ == "__main__":

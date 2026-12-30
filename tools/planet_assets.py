@@ -17,11 +17,15 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
 
+from planet_fantasy import FANTASY, FINDS
 from planet_landmarks import LANDMARKS
 
 RADIUS = 190          # planet radius on the device
 SCALE = 0.47          # source px -> device px
 STEP = 26             # angle between two building sites
+GLOBE_RADIUS = 30     # whole planet with all sites
+GLOBE_SCALE = 0.24
+FIND_SCALE = 0.33     # finds on the planet; twice as large in the album
 SOURCE_RADIUS = 107   # planet surface in the source images
 
 BUILDINGS = [("etp", "Eiffelturm"), ("ekf", "Ev. Kirche"), ("bbt", "Brandenburger Tor"),
@@ -35,6 +39,7 @@ TREES = [("pi1", "Tanne"), ("ma1", "Ahorn"), ("ei1", "Pappel"), ("pa1", "Palme")
 TREE_ANGLES = [-39, -35, -17, -13, -9, 0, 9, 13, 17, 35, 39]   # 0: menu
 BUSHES = [("bu1", "Busch"), ("ro1", "Buchskugel"), ("gr1", "Gras")]
 BUSH_ANGLES = [-STEP - 5, -5, STEP - 5]
+DISCS = ["mano", "mono", "neno", "sano", "veno"]
 # name, sheet, centre in the sheet, half size, rotation
 SKY = [("cloud1", "day1", (405, 185), 27, -67), ("cloud2", "day2", (128, 136), 27, 47),
        ("plane", "day2", (98, 98), 36, 52), ("moon", "dar1", (355, 384), 26, 0),
@@ -67,7 +72,7 @@ def load(path):
     return level[dist.argmin(-1)], img[:, :, 3] > 128
 
 
-def to_ink(levels, alpha, scale, angle):
+def to_ink(levels, alpha, scale, angle, outline=2):
     """Scale + rotate (clockwise, around the centre) and reduce to ink and mask."""
     size = int(levels.shape[0] * scale) // 2 * 2
     ss = 4
@@ -82,11 +87,13 @@ def to_ink(levels, alpha, scale, angle):
     yy, xx = np.mgrid[0:size, 0:size]
     ink = tf(alpha & (levels == 0)) / cover > 0.4
     ink |= (tf(alpha & (levels == 1)) / cover > 0.5) & ((xx + yy) % 2 == 0)
+    if outline < 2:
+        levels = np.where((levels == 2) | (levels == 3), 4, levels)   # too small for dots
     ink |= (tf(alpha & (levels == 2)) / cover > 0.6) & (xx % 2 == 0) & (yy % 2 == 0)
     ink |= (tf(alpha & (levels == 3)) / cover > 0.6) & ((xx + 2 * yy) % 4 == 0) & (yy % 2 == 0)
     # Every silhouette gets a solid 2 px outline, light ones would vanish otherwise
     inner = mask
-    for _ in range(2):
+    for _ in range(outline):
         p = np.pad(inner, 1)
         inner = inner & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
     ink |= ~inner
@@ -105,6 +112,32 @@ def on_horizon(path, angles):
         a = math.radians(angle)
         out.append((ink, mask, dx + round(shift * math.sin(a)), dy - round(shift * math.cos(a))))
     return out
+
+
+def on_globe(path):
+    """Small and turned by 0, 30 and 60 degrees; the device adds quarter turns."""
+    levels, alpha = load(path)
+    out = []
+    for angle in (0, 30, 60):
+        ink, mask, dx, dy = to_ink(levels, alpha, GLOBE_SCALE, angle, 1)
+        shift = GLOBE_RADIUS - SOURCE_RADIUS * GLOBE_SCALE
+        a = math.radians(angle)
+        out.append((ink, mask, dx + round(shift * math.sin(a)), dy - round(shift * math.cos(a))))
+    return out
+
+
+def disc(path):
+    levels, alpha = load(path)
+    return to_ink(levels, alpha, 2 * GLOBE_RADIUS / 272, 0, 1)
+
+
+def find(path, scale):
+    """Upright, relative to the ground below it, with a white rim."""
+    levels, alpha = load(path)
+    ink, mask, dx, dy = to_ink(levels, alpha, scale, 0, 1 if scale < .4 else 2)
+    ink, m = np.pad(ink, 1), np.pad(mask, 2)
+    mask = m[1:-1, 1:-1] | m[:-2, 1:-1] | m[2:, 1:-1] | m[1:-1, :-2] | m[1:-1, 2:]
+    return ink, mask, dx - 1, dy - 1 + round(SOURCE_RADIUS * scale)
 
 
 def sky(path, centre, half, angle):
@@ -126,7 +159,7 @@ def main():
     own = os.path.join(os.path.dirname(os.path.abspath(__file__)), "planet_landmarks")
     # Saved planets refer to buildings by index: only append new ones
     buildings = [(code, name, f"{base}/buildings") for code, name in BUILDINGS] + \
-                [(code, name, own) for code, name, _ in LANDMARKS]
+                [(code, name, own) for code, name, _ in LANDMARKS + FANTASY]
     for code, _, folder in buildings:
         for stage in range(1, 6):
             jobs.append((on_horizon, f"{folder}/{code}{stage}.png", side))
@@ -136,6 +169,16 @@ def main():
         jobs.append((on_horizon, f"{base}/trees_front/bush/{b}.png", BUSH_ANGLES))
     for _, sheet, centre, half, angle in SKY:
         jobs.append((sky, f"{base}/sky/{sheet}.png", centre, half, angle))
+    for code, _, folder in buildings:
+        for stage in range(1, 6):
+            jobs.append((on_globe, f"{folder}/{code}{stage}.png"))
+    for t, _ in TREES:
+        jobs.append((on_globe, f"{base}/trees_front/tree/{t}.png"))
+    for d in DISCS:
+        jobs.append((disc, f"{base}/planets/{d}_2.png"))
+    for scale in (FIND_SCALE, SCALE):
+        for i in range(len(FINDS)):
+            jobs.append((find, f"{own}/find_{i:02}.png", scale))
     with ProcessPoolExecutor() as pool:
         results = [f.result() for f in [pool.submit(*j) for j in jobs]]
 
@@ -152,6 +195,10 @@ def main():
     trees0 = len(buildings) * 5 * 3
     bush0 = trees0 + len(TREES) * len(TREE_ANGLES)
     sky0 = bush0 + len(BUSHES) * 3
+    globe0 = sky0 + len(SKY)
+    globe_trees0 = globe0 + len(buildings) * 5 * 3
+    disc0 = globe_trees0 + len(TREES) * 3
+    find0 = disc0 + len(DISCS)
 
     def names(items):
         return ", ".join(f'"{n}"' for _, n in items)
@@ -177,6 +224,12 @@ static const int8_t PLANET_TREE_ANGLES[] = {{{", ".join(map(str, TREE_ANGLES))}}
 static const int PLANET_BUSHES = {len(BUSHES)};
 static const int PLANET_BUSHES_AT = {bush0};   // bush * 3 + side
 static const int PLANET_SKY_AT = {sky0};   // {", ".join(s[0] for s in SKY)}
+static const int PLANET_GLOBE_AT = {globe0};   // like the buildings; side = turned by 0, 30, 60 degrees
+static const int PLANET_GLOBE_TREES_AT = {globe_trees0};   // tree * 3 + turn
+static const int PLANET_DISCS_AT = {disc0};   // {", ".join(DISCS)}
+static const int PLANET_FINDS = {len(FINDS)};
+static const int PLANET_FINDS_AT = {find0};   // small, then large
+static const char* const PLANET_FIND_NAMES[] = {{{names([(0, f[0]) for f in FINDS])}}};
 static const int PLANET_BUSH_SHIFT = {round(RADIUS * math.sin(math.radians(5)))};   // bushes stand left of the centre
 static const char* const PLANET_BUILDING_NAMES[] = {{{names([b[:2] for b in buildings])}}};
 static const char* const PLANET_TREE_NAMES[] = {{{names(TREES)}}};

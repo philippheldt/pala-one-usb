@@ -64,9 +64,17 @@ static const char* PLANET_FILE = "/planet.bin";
 static const uint32_t PLANET_MIN_BOOK_BYTES = 60000;   // shorter texts (articles) get no building site
 static const uint32_t PLANET_MIN_READ_BYTES = 2000;    // read this much before the site opens
 static const int PLANET_MAX_SITES = 100;
-static const int PLANET_MIN_RING = 4;           // the planet has room for at least this many
+static const int PLANET_WORLD_SITES = 6;        // books per world, then the next one opens
+static const int PLANET_MAX_WORLDS = PLANET_MAX_SITES / PLANET_WORLD_SITES + 1;
+static const int PLANET_DAY_PAGES = 10;         // daily goal, brings a find and keeps the series alive
+static const uint32_t PLANET_DAY_S = 18 * 3600UL;         // from here on it's the next day
+static const uint32_t PLANET_SERIES_S = 48 * 3600UL;      // longer pause: the series starts again
+static const int PLANET_FIND_EVERY = 30;        // pages between two finds, plus up to 20 by chance
+static const int PLANET_FIND_RARE = 12;         // finds from here on are rare ...
+static const int PLANET_FIND_LEGENDARY = 20;    // ... and very rare
 static const uint8_t PLANET_OPEN = 255;         // not chosen yet
-static const uint32_t PLANET_MAGIC_V1 = 0x31544C50UL;   // same layout, but with a longer title
+static const uint32_t PLANET_MAGIC_V1 = 0x31544C50UL;   // like V2, but with a longer title
+static const uint32_t PLANET_MAGIC_V2 = 0x32544C50UL;   // one endless planet, no finds
 static const int PLANET_MAX_DAMAGE = 3;
 static const uint32_t PLANET_DECAY_DAYS[PLANET_MAX_DAMAGE] = {3, 6, 10};   // without reading, per damage level
 static const int PLANET_REPAIR_PAGES = 8;       // pages to read per damage level
@@ -302,7 +310,9 @@ struct PigGame {
 
 // What a building site consists of. The first four are also indexes into
 // PlanetSite::green; every one but the stages is chosen once by the reader.
-enum PlanetUnit { UNIT_TREE_LEFT, UNIT_TREE_RIGHT, UNIT_TREE_BETWEEN, UNIT_BUSH, UNIT_STAGE };
+enum PlanetUnit { UNIT_TREE_LEFT, UNIT_TREE_RIGHT, UNIT_TREE_BETWEEN, UNIT_BUSH, UNIT_STAGE, UNIT_WORLD };
+
+enum WorldStyle : uint8_t { WORLD_GREEN, WORLD_WINTER, WORLD_DESERT, WORLD_SEA, WORLD_MOON, WORLD_NIGHT, WORLD_STYLES };
 
 // One building site per book. Stays when the book is deleted.
 struct PlanetSite {
@@ -316,16 +326,36 @@ struct PlanetSite {
   uint8_t repair = 0;                // pages read towards the next repair step
   uint8_t repaired = 0;              // a repair step still has to be shown
   uint8_t reserved = 0;
+  // Since V3
+  uint16_t sizeKb = 0;
+  uint8_t finds[4] = {0, 0, 0, 0};   // number + 1
+  uint16_t reserved2 = 0;
 };
+static const size_t PLANET_SITE_V2_SIZE = offsetof(PlanetSite, sizeKb);
 
 struct PlanetHeader {
-  uint32_t magic = 0x32544C50UL;     // "PLT2"
+  uint32_t magic = 0x33544C50UL;     // "PLT3"
   uint16_t count = 0;
   uint16_t last = 0;                 // site of the last read book
 };
 
+struct PlanetExtra {
+  uint32_t dayStart = 0;             // first reading of the current day; 0 = never
+  uint16_t dayPages = 0;
+  uint16_t series = 0;               // days in a row with the daily goal reached
+  uint16_t findLeft = 15;            // pages until the next find
+  uint16_t pageBytes = 0;            // average text per page, for "12 pages to go"
+  uint8_t dayDone = 0;
+  uint8_t news = 0;                  // number + 1 of a find that wasn't shown yet
+  uint8_t newsDaily = 0;             // it was the reward for the daily goal
+  uint8_t reserved = 0;
+  uint8_t finds[48] = {0};                    // how often each was found, with room for more
+  uint8_t worlds[PLANET_MAX_WORLDS] = {0};    // style of each world
+};
+
 struct PlanetState {
   PlanetHeader head;
+  PlanetExtra extra;
   PlanetSite sites[PLANET_MAX_SITES];
   bool loaded = false;
 };
@@ -340,6 +370,8 @@ struct BuildState {
   bool choosing = false;
   bool inReader = false;
   bool atEnd = false;                // the book was just finished
+  bool find = false;                 // showing a find
+  bool globe = false;                // showing the whole planet after finishing a book
 };
 
 struct UploadState {
@@ -478,6 +510,9 @@ uint32_t g_pigNextMs = 0;
 PlanetState g_planet;
 BuildState g_build;
 int g_planetSite = 0;
+int g_planetPage = 0;        // globes of all worlds, then the finds
+bool g_planetZoom = false;   // looking at the building sites
+uint8_t g_planetInk = 1;     // 0 = drawing on a night sky
 String g_planetNews;
 UploadState g_upload;
 SerialUploadState g_serUp;
@@ -4090,6 +4125,7 @@ static void doFactoryReset() {
   prefs.clear();
   g_pig = PigGame();
   g_planet.head = PlanetHeader();
+  g_planet.extra = PlanetExtra();
   FS.end();
   delay(100);
   FS.format();
@@ -6043,16 +6079,13 @@ static void drawStats() {
     row(u8g2_font_helvR08_te, last);
   }
 
-  drawCenteredText(u8g2_font_5x7_tf, "1x: zum Planeten   3x: Apps", SCREEN_H - 2);
+  drawCenteredText(u8g2_font_5x7_tf, "1x: weiter   3x: Apps", SCREEN_H - 2);
   u8g2.setFont(MAIN_FONT);
   display.update();
 }
 
 static void handleModeStats() {
-  if (btns.shortClick || btns.doubleClick || btns.longClick) {
-    mode = MODE_PLANET;
-    drawPlanet();
-  }
+  if (btns.shortClick || btns.doubleClick || btns.longClick) enterPlanet();
 }
 
 // ============================================================================
@@ -6337,6 +6370,7 @@ static void handleModePig() {
 static void loadPlanet() {
   if (g_planet.loaded) return;
   g_planet.loaded = true;
+  for (int w = 1; w < PLANET_MAX_WORLDS; w++) g_planet.extra.worlds[w] = PLANET_OPEN;
   // Left over from the first version, which had one planet per book
   if (prefs.isKey("planet")) {
     prefs.remove("planet");
@@ -6348,29 +6382,41 @@ static void loadPlanet() {
   File f = FS.open(PLANET_FILE, "r");
   if (!f) return;
   PlanetHeader head;
-  size_t bytes = 0;
-  bool ok = f.read((uint8_t*)&head, sizeof(head)) == sizeof(head) &&
-            (head.magic == PlanetHeader().magic || head.magic == PLANET_MAGIC_V1) && head.count <= PLANET_MAX_SITES;
-  if (ok) {
-    bytes = head.count * sizeof(PlanetSite);
-    ok = bytes == 0 || (size_t)f.read((uint8_t*)g_planet.sites, bytes) == bytes;
+  PlanetExtra extra = g_planet.extra;
+  bool ok = f.read((uint8_t*)&head, sizeof(head)) == sizeof(head) && head.count <= PLANET_MAX_SITES;
+  const bool v1 = head.magic == PLANET_MAGIC_V1;
+  const bool old = v1 || head.magic == PLANET_MAGIC_V2;
+  ok = ok && (old || head.magic == PlanetHeader().magic);
+  if (ok && !old) ok = f.read((uint8_t*)&extra, sizeof(extra)) == sizeof(extra);
+  const size_t siteSize = old ? PLANET_SITE_V2_SIZE : sizeof(PlanetSite);
+  for (int i = 0; ok && i < head.count; i++) {
+    g_planet.sites[i] = PlanetSite();
+    ok = (size_t)f.read((uint8_t*)&g_planet.sites[i], siteSize) == siteSize;
   }
   f.close();
   if (!ok) return;
   if (head.last >= head.count) head.last = 0;
+  if (extra.news > PLANET_FINDS) extra.news = 0;
+  for (int w = 0; w < PLANET_MAX_WORLDS; w++) {
+    if (extra.worlds[w] < WORLD_STYLES) continue;
+    // Worlds that were started before there were styles
+    extra.worlds[w] = old && w * PLANET_WORLD_SITES < head.count ? w % WORLD_STYLES : PLANET_OPEN;
+  }
   for (int i = 0; i < head.count; i++) {
     PlanetSite& site = g_planet.sites[i];
-    if (head.magic == PLANET_MAGIC_V1) site.damage = site.repair = site.repaired = site.reserved = 0;
+    if (v1) site.damage = site.repair = site.repaired = site.reserved = 0;
     site.title[sizeof(site.title) - 1] = 0;
     site.damage = min(site.damage, (uint8_t)PLANET_MAX_DAMAGE);
     site.permille = min(site.permille, (uint16_t)1000);
     if (site.building >= PLANET_BUILDINGS) site.building = PLANET_OPEN;
     for (int k = 0; k < 4; k++) {
       if (site.green[k] >= (k == UNIT_BUSH ? PLANET_BUSHES : PLANET_TREES)) site.green[k] = PLANET_OPEN;
+      if (site.finds[k] > PLANET_FINDS) site.finds[k] = 0;
     }
   }
   head.magic = PlanetHeader().magic;
   g_planet.head = head;
+  g_planet.extra = extra;
 }
 
 // Written to a second file first, so that an empty battery can't destroy the planet.
@@ -6379,6 +6425,7 @@ static void savePlanet() {
   if (!f) return;
   size_t bytes = g_planet.head.count * sizeof(PlanetSite);
   bool ok = f.write((const uint8_t*)&g_planet.head, sizeof(PlanetHeader)) == sizeof(PlanetHeader) &&
+            f.write((const uint8_t*)&g_planet.extra, sizeof(PlanetExtra)) == sizeof(PlanetExtra) &&
             (bytes == 0 || f.write((const uint8_t*)g_planet.sites, bytes) == bytes);
   f.close();
   if (ok) FS.rename("/planet.tmp", PLANET_FILE);
@@ -6417,6 +6464,88 @@ static void renamePlanetSite(const String& oldKey, const String& newKey, const S
 // Articles and texts the reader has excluded don't count as books.
 static bool planetCounts(const String& bookKey, uint32_t size) {
   return size >= PLANET_MIN_BOOK_BYTES && prefs.getInt((bookKey + "_n").c_str(), 0) != 1;
+}
+
+// ---- Daily goal and finds ----------------------------------------------------
+// There is no calendar on the device, only a clock that runs since the last
+// power loss. A new day begins when the last one started 18 hours ago.
+static uint32_t planetSinceDay() {
+  PlanetExtra& x = g_planet.extra;
+  uint32_t now = (uint32_t)time(nullptr);
+  if (x.dayStart > now) x.dayStart = max((uint32_t)1, now);   // the clock was reset
+  return now - x.dayStart;
+}
+
+static bool planetIsNewDay() {
+  return g_planet.extra.dayStart == 0 || planetSinceDay() >= PLANET_DAY_S;
+}
+
+static int planetSeries() {
+  return g_planet.extra.dayStart != 0 && planetSinceDay() < PLANET_SERIES_S ? g_planet.extra.series : 0;
+}
+
+static int planetPagesToday() {
+  return planetIsNewDay() ? 0 : g_planet.extra.dayPages;
+}
+
+static_assert(PLANET_FINDS <= (int)sizeof(PlanetExtra::finds), "changing the size needs a new file version");
+
+static int planetFindsKnown() {
+  int known = 0;
+  for (int i = 0; i < PLANET_FINDS; i++) if (g_planet.extra.finds[i] > 0) known++;
+  return known;
+}
+
+// A surprise: mostly common things, and preferably something new.
+static void addPlanetFind(int siteIndex, bool daily) {
+  PlanetExtra& x = g_planet.extra;
+  const bool special = daily && x.series % 7 == 0;   // a whole week
+  const int roll = randomBelow(100);
+  int from = 0, to = PLANET_FIND_RARE;
+  if (roll < (special ? 40 : 8)) { from = PLANET_FIND_LEGENDARY; to = PLANET_FINDS; }
+  else if (special || roll < 35) { from = PLANET_FIND_RARE; to = PLANET_FIND_LEGENDARY; }
+  int find = from + randomBelow(to - from);
+  if (x.finds[find] > 0 && randomBelow(4) != 0) {
+    for (int k = 1; k < to - from; k++) {
+      int other = from + (find - from + k) % (to - from);
+      if (x.finds[other] == 0) { find = other; break; }
+    }
+  }
+  if (x.finds[find] < 255) x.finds[find]++;
+  x.news = find + 1;
+  x.newsDaily = daily ? 1 : 0;
+  if (siteIndex < 0) return;
+  for (int k = 0; k < 3; k++) {
+    if (g_planet.sites[siteIndex].finds[k] == 0) {
+      g_planet.sites[siteIndex].finds[k] = find + 1;
+      break;
+    }
+  }
+}
+
+static void countPlanetPages(int siteIndex, int pages) {
+  PlanetExtra& x = g_planet.extra;
+  if (planetIsNewDay()) {
+    if (x.dayStart == 0 || planetSinceDay() >= PLANET_SERIES_S) x.series = 0;
+    x.dayStart = max((uint32_t)1, (uint32_t)time(nullptr));
+    x.dayPages = 0;
+    x.dayDone = 0;
+  }
+  x.dayPages = min(60000, x.dayPages + pages);
+  x.findLeft = x.findLeft > pages ? x.findLeft - pages : 0;
+  const bool goal = !x.dayDone && x.dayPages >= PLANET_DAY_PAGES;
+  if (goal) {
+    x.dayDone = 1;
+    x.series++;
+    if (x.news != 0) x.findLeft = 0;   // one after the other
+  }
+  if (x.news != 0) return;
+  if (goal) {
+    addPlanetFind(siteIndex, true);
+  } else if (x.findLeft == 0) {
+    x.findLeft = PLANET_FIND_EVERY + randomBelow(21);
+    addPlanetFind(siteIndex, false);
+  }
 }
 
 // Seconds since something was read. The clock runs through deep sleep; after a
@@ -6477,7 +6606,13 @@ static void updatePlanet() {
   int i = findPlanetSite(g_reader.currentBookKey);
   bool changed = false;
   if (i < 0) {
-    if (book.bytes < PLANET_MIN_READ_BYTES || g_planet.head.count >= PLANET_MAX_SITES) return;
+    if (book.bytes < PLANET_MIN_READ_BYTES || g_planet.head.count >= PLANET_MAX_SITES) {
+      if (g_stats.pages > 0) {
+        countPlanetPages(-1, g_stats.pages);
+        savePlanet();
+      }
+      return;
+    }
     i = g_planet.head.count++;
     g_planet.sites[i] = PlanetSite();
     g_planet.sites[i].book = planetBookHash(g_reader.currentBookKey);
@@ -6486,6 +6621,14 @@ static void updatePlanet() {
   }
 
   PlanetSite& site = g_planet.sites[i];
+  site.sizeKb = min(size / 1024, (uint32_t)65535);
+  if (g_stats.pages > 0) {
+    uint32_t perPage = min(g_stats.bytes / g_stats.pages, (uint32_t)10000);
+    uint32_t average = g_planet.extra.pageBytes;
+    g_planet.extra.pageBytes = average == 0 ? perPage : (average * 3 + perPage) / 4;
+    countPlanetPages(i, g_stats.pages);
+    changed = true;
+  }
   uint32_t furthest = min(g_stats.furthest, size);
   uint16_t permille = book.finished ? 1000 : (uint16_t)min((uint64_t)999, (uint64_t)furthest * 1000 / size);
   if (permille > site.permille) {
@@ -6552,23 +6695,92 @@ static int planetOpenSlot(const PlanetSite& site, uint8_t skipped) {
   return -1;
 }
 
+// Like planetOpenSlot(), but a new world has to be chosen first.
+static int planetOpenChoice(int i, uint8_t skipped) {
+  if (i >= g_planet.head.count) return -1;
+  if (g_planet.extra.worlds[i / PLANET_WORLD_SITES] == PLANET_OPEN && !(skipped & (1 << UNIT_WORLD))) return UNIT_WORLD;
+  return planetOpenSlot(g_planet.sites[i], skipped);
+}
+
+static const char* planetWorldName(int style) {
+  static const char* const names[WORLD_STYLES] = {"Grüne Welt", "Winterwelt", "Wüstenwelt", "Meereswelt", "Mondwelt", "Nachtwelt"};
+  return names[style < WORLD_STYLES ? style : WORLD_GREEN];
+}
+
+static int planetWorldDisc(int style) {
+  static const uint8_t discs[WORLD_STYLES] = {0, 4, 3, 2, 1, 0};
+  return PLANET_DISCS_AT + discs[style < WORLD_STYLES ? style : WORLD_GREEN];
+}
+
+static int planetWorldCount() {
+  return max(1, (g_planet.head.count + PLANET_WORLD_SITES - 1) / PLANET_WORLD_SITES);
+}
+
+// Books of a world: started and finished ones
+static void planetWorldBooks(int world, int& started, int& finished) {
+  started = finished = 0;
+  for (int i = world * PLANET_WORLD_SITES; i < min((int)g_planet.head.count, (world + 1) * PLANET_WORLD_SITES); i++) {
+    started++;
+    if (g_planet.sites[i].permille >= 1000) finished++;
+  }
+}
+
+// What makes you want to read on: "Noch 12 Seiten bis Stufe 3"
+static String planetNextStep(const PlanetSite& site, bool orDaily = false) {
+  if (site.permille >= 1000 || site.sizeKb == 0 || g_planet.extra.pageBytes == 0) return "";
+  // On the lock screen the closer goal counts
+  const uint32_t todo = PLANET_DAY_PAGES - min(PLANET_DAY_PAGES, planetPagesToday());
+  int units = 1 + (int)site.permille * (PLANET_UNITS_PER_SITE - 1) / 1000;
+  int due = (units * 1000 + PLANET_UNITS_PER_SITE - 2) / (PLANET_UNITS_PER_SITE - 1);
+  uint32_t bytes = (uint32_t)(due - site.permille) * site.sizeKb * 128 / 125;
+  uint32_t pages = max((uint32_t)1, (bytes + g_planet.extra.pageBytes - 1) / g_planet.extra.pageBytes);
+  orDaily = orDaily && todo > 0 && todo < pages;
+  if (orDaily) pages = todo;
+  String text = pages == 1 ? String("Noch 1 Seite ") : "Noch " + String(pages) + " Seiten ";
+  if (orDaily) return text + "bis zum Fund";
+  if (units >= PLANET_UNITS_PER_SITE - 1) return text + "bis zum Einzug";
+  PlanetUnit type = planetUnitType(units);
+  if (type == UNIT_BUSH) return text + "bis zur Pflanze";
+  if (type != UNIT_STAGE) return text + "bis zum Baum";
+  int stage = 1;
+  for (int u = 0; u < units; u++) if (planetUnitType(u) == UNIT_STAGE) stage++;
+  return text + "bis Stufe " + String(stage);
+}
+
 static String planetOptionName(int slot, int option) {
+  if (slot == UNIT_WORLD) return planetWorldName(option);
   if (slot == UNIT_STAGE) return PLANET_BUILDING_NAMES[option];
   return slot == UNIT_BUSH ? PLANET_BUSH_NAMES[option] : PLANET_TREE_NAMES[option];
 }
 
-static void drawPlanetSprite(int index, int cx, int cy) {
+// quarter = additional turns by 90 degrees around the centre
+static void drawPlanetSprite(int index, int cx, int cy, int quarter = 0) {
   PlanetSprite sp;
   memcpy_P(&sp, &planetSprites[index], sizeof(sp));
   const uint8_t* ink = planetSpriteData + sp.offset;
   const int stride = (sp.w + 7) / 8;
   const uint8_t* mask = ink + stride * sp.h;
-  for (int y = 0; y < sp.h; y++) {
-    for (int x = 0; x < sp.w; x++) {
-      int at = y * stride + x / 8;
-      uint8_t bit = 0x80 >> (x % 8);
-      if (pgm_read_byte(mask + at) & bit) {
-        gfx.drawPixel(cx + sp.dx + x, cy + sp.dy + y, (pgm_read_byte(ink + at) & bit) ? 1 : 0);
+  // On a night sky everything gets a light rim first
+  for (int pass = g_planetInk ? 1 : 0; pass < 2; pass++) {
+    for (int y = 0; y < sp.h; y++) {
+      for (int x = 0; x < sp.w; x++) {
+        int at = y * stride + x / 8;
+        uint8_t bit = 0x80 >> (x % 8);
+        if (!(pgm_read_byte(mask + at) & bit)) continue;
+        int px = sp.dx + x, py = sp.dy + y;
+        for (int q = 0; q < quarter; q++) {
+          int t = px;
+          px = -py - 1;
+          py = t;
+        }
+        px += cx;
+        py += cy;
+        if (pass == 0) {
+          gfx.drawFastHLine(px - 1, py, 3, 0);
+          gfx.drawFastVLine(px, py - 1, 3, 0);
+        } else {
+          gfx.drawPixel(px, py, (pgm_read_byte(ink + at) & bit) ? 1 : 0);
+        }
       }
     }
   }
@@ -6594,8 +6806,8 @@ static void drawPlanetLine(int angle, float u0, float v0, float u1, float v1, in
   int x0, y0, x1, y1;
   planetPoint(angle, u0, v0, cx, cy, x0, y0);
   planetPoint(angle, u1, v1, cx, cy, x1, y1);
-  gfx.drawLine(x0, y0, x1, y1, 1);
-  gfx.drawLine(x0 + 1, y0, x1 + 1, y1, 1);
+  gfx.drawLine(x0, y0, x1, y1, g_planetInk);
+  gfx.drawLine(x0 + 1, y0, x1 + 1, y1, g_planetInk);
 }
 
 static void drawBareTree(int angle, int cx, int cy) {
@@ -6693,29 +6905,106 @@ static void drawDamagedBuilding(int index, int angle, int damage, uint32_t seed,
     int x, y;
     planetPoint(angle, mid + side * (width / 2 + 3 + 4.5f * i), 1, cx, cy, x, y);
     const int r = i == 0 && damage > 1 ? 3 : 2;
-    gfx.fillCircle(x, y - r + 1, r, 1);
-    if (r > 2) gfx.fillRect(x - 1, y - r, 2, 2, 0);
+    gfx.fillCircle(x, y - r + 1, r, g_planetInk);
+    if (r > 2) gfx.fillRect(x - 1, y - r, 2, 2, !g_planetInk);
   }
   if (damage >= 3) {
     for (int k = -1; k <= 1; k++) drawPlanetLine(angle, mid - side * width * 0.3f, 0, mid - side * width * 0.3f + k * 4, 8 - abs(k) * 2, cx, cy);
   }
 }
 
-// The sky fills up with everything that was built so far, one star per finished book.
-static void drawPlanetSky() {
+static void drawPlanetStar(int x, int y) {
+  gfx.drawFastHLine(x - 1, y, 3, g_planetInk);
+  gfx.drawFastVLine(x, y - 1, 3, g_planetInk);
+}
+
+static void drawPlanetSky(int world, int style) {
   static const int16_t skyPos[5][3] = {{28, 22, 2}, {196, 30, 6}, {66, 17, 12}, {226, 16, 20}, {172, 12, 30}};
-  static const uint8_t stars[][2] = {{104, 6}, {8, 8}, {150, 24}, {45, 38}, {204, 8}, {92, 28}, {160, 42}, {240, 40}, {14, 48}, {83, 4}};
+  static const uint8_t stars[][2] = {{104, 6}, {8, 8}, {150, 24}, {45, 38}, {204, 8}, {92, 28}};
   int units = 0, finished = 0;
-  for (int i = 0; i < g_planet.head.count; i++) {
+  for (int i = world * PLANET_WORLD_SITES; i < min((int)g_planet.head.count, (world + 1) * PLANET_WORLD_SITES); i++) {
     units += planetUnits(g_planet.sites[i]);
     if (g_planet.sites[i].permille >= 1000) finished++;
   }
-  for (int i = 0; i < min(finished, 10); i++) {
-    gfx.drawFastHLine(stars[i][0] - 1, stars[i][1], 3, 1);
-    gfx.drawFastVLine(stars[i][0], stars[i][1] - 1, 3, 1);
+
+  // Each world has its own weather
+  if (style == WORLD_NIGHT || style == WORLD_MOON || style == WORLD_WINTER) {
+    for (int i = 0; i < 34; i++) {
+      uint32_t h = planetHash(world + 7, i);
+      int x = h % SCREEN_W, y = (h >> 10) % 66;
+      if (style == WORLD_WINTER ? i % 2 == 0 : i % 6 == 0) drawPlanetStar(x, y);
+      else gfx.drawPixel(x, y, g_planetInk);
+    }
   }
+  if (style == WORLD_DESERT) {
+    for (int i = 0; i < 12; i++) {
+      float a = i * PI / 6;
+      gfx.drawLine(226 + (int)(13 * cosf(a)), 18 + (int)(13 * sinf(a)), 226 + (int)(17 * cosf(a)), 18 + (int)(17 * sinf(a)), 1);
+    }
+    gfx.fillCircle(226, 18, 10, 1);
+    gfx.fillCircle(226, 18, 8, 0);
+  } else if (style == WORLD_NIGHT) {
+    gfx.fillCircle(226, 18, 11, 0);
+    gfx.fillCircle(221, 15, 10, 1);
+  } else if (style == WORLD_MOON) {
+    gfx.fillCircle(226, 18, 10, 1);
+    gfx.fillCircle(226, 18, 8, 0);
+    for (int k = 0; k < 3; k++) gfx.drawLine(209, 24 + k, 243, 11 + k, k == 1 ? 1 : 0);
+    gfx.drawLine(209, 25, 243, 12, 1);
+    gfx.drawLine(209, 26, 243, 13, 1);
+  } else if (style == WORLD_SEA) {
+    static const uint8_t gulls[][2] = {{110, 14}, {124, 22}, {150, 10}, {48, 44}, {212, 48}};
+    for (const auto& g : gulls) {
+      gfx.drawLine(g[0] - 5, g[1] - 3, g[0], g[1], 1);
+      gfx.drawLine(g[0], g[1], g[0] + 5, g[1] - 3, 1);
+    }
+  }
+
+  // The more is built, the more is going on up there; one star per finished book
+  for (int i = 0; i < min(finished, 6); i++) drawPlanetStar(stars[i][0], stars[i][1]);
   for (int i = 0; i < 5; i++) {
+    if (i == 3 && style != WORLD_GREEN && style != WORLD_WINTER && style != WORLD_SEA) continue;   // place is taken
     if (units >= skyPos[i][2]) drawPlanetSprite(PLANET_SKY_AT + i, skyPos[i][0], skyPos[i][1]);
+  }
+}
+
+// Hills behind the buildings
+static void drawPlanetHills(int style, int cx, int cy) {
+  if (style != WORLD_WINTER && style != WORLD_DESERT) return;
+  static const int8_t hills[][3] = {{-34, 30, 10}, {-13, 34, 12}, {13, 30, 9}, {33, 36, 13}};
+  for (const auto& hill : hills) {
+    int x, y;
+    planetPoint(hill[0], 0, hill[2] - hill[1], cx, cy, x, y);
+    gfx.fillCircle(x, y, hill[1], 1);
+    gfx.fillCircle(x, y, hill[1] - 2, 0);
+    if (style == WORLD_DESERT) {
+      for (int k = 0; k < 40; k++) {
+        uint32_t h = planetHash(hill[1] * 7 + hill[2], k);
+        int dx = (int)(h % (2 * hill[1])) - hill[1], dy = -(int)((h >> 9) % hill[1]);
+        if (dx * dx + dy * dy < (hill[1] - 4) * (hill[1] - 4)) gfx.drawPixel(x + dx, y + dy, 1);
+      }
+    }
+  }
+}
+
+// Marks on the ground, above the text
+static void drawPlanetGround(int style, int cx, int cy) {
+  for (int angle = -36; angle <= 36; angle += 6) {
+    int x, y;
+    if (style == WORLD_SEA) {
+      for (int row = 0; row < 2; row++) {
+        planetPoint(angle + row * 3, 0, -7 - 5 * row, cx, cy, x, y);
+        gfx.drawLine(x - 5, y + 1, x - 2, y - 1, 1);
+        gfx.drawLine(x - 2, y - 1, x + 1, y + 1, 1);
+        gfx.drawLine(x + 1, y + 1, x + 4, y - 1, 1);
+      }
+    } else if (style == WORLD_MOON && angle % 12 == 0) {
+      planetPoint(angle + (angle % 24 == 0 ? 0 : 2), 0, -9, cx, cy, x, y);
+      gfx.drawCircle(x, y, angle % 24 == 0 ? 4 : 2, 1);
+    } else if (style == WORLD_DESERT || style == WORLD_NIGHT) {
+      planetPoint(angle, 0, angle % 12 == 0 ? -8 : -11, cx, cy, x, y);
+      gfx.drawFastHLine(x - 3, y, style == WORLD_NIGHT ? 2 : 5, 1);
+    }
   }
 }
 
@@ -6735,12 +7024,12 @@ static void drawPlanetSign(int angle, int cx, int cy) {
 static void drawPlanetScene(int center) {
   const int cx = SCREEN_W / 2;
   const int cy = PLANET_TOP + PLANET_RADIUS;
-  // Always one free plot for the next book
-  const int ring = max(PLANET_MIN_RING, g_planet.head.count + 1);
+  const int world = center / PLANET_WORLD_SITES;
+  const uint8_t style = g_planet.extra.worlds[world];
   // Sites from two left to one right of the centre; nullptr = free plot
   const PlanetSite* at[4];
   for (int k = 0; k < 4; k++) {
-    int i = (center + k - 2 + ring) % ring;
+    int i = world * PLANET_WORLD_SITES + (center + k - 2 + PLANET_WORLD_SITES) % PLANET_WORLD_SITES;
     at[k] = i < g_planet.head.count ? &g_planet.sites[i] : nullptr;
   }
   auto green = [&](int k, PlanetUnit type) -> int {
@@ -6752,7 +7041,10 @@ static void drawPlanetScene(int center) {
     else drawPlanetTree(green(k, type), angle, cx, cy);
   };
 
-  drawPlanetSky();
+  g_planetInk = style == WORLD_NIGHT ? 0 : 1;
+  if (!g_planetInk) gfx.fillRect(0, 0, SCREEN_W, SCREEN_H, 1);
+  drawPlanetSky(world, style);
+  drawPlanetHills(style, cx, cy);
   // Back to front: trees, buildings, trees between the sites, planet, bushes
   for (int k = 1; k < 4; k++) {
     int angle = (k - 2) * PLANET_STEP;
@@ -6773,9 +7065,21 @@ static void drawPlanetScene(int center) {
   }
   gfx.fillCircle(cx, cy, PLANET_RADIUS, 1);
   gfx.fillCircle(cx, cy, PLANET_RADIUS - 3, 0);
+  drawPlanetGround(style, cx, cy);
   for (int k = 1; k < 4; k++) {
     if (green(k, UNIT_BUSH) >= 0) drawPlanetSprite(PLANET_BUSHES_AT + green(k, UNIT_BUSH) * 3 + k - 1, cx, cy);
   }
+  // Finds stand at the very front
+  static const int8_t spots[3] = {7, -12, 14};
+  for (int k = 1; k < 4; k++) {
+    for (int f = 0; at[k] && f < 3; f++) {
+      if (at[k]->finds[f] == 0) continue;
+      int x, y;
+      planetPoint((k - 2) * PLANET_STEP + spots[f], 0, -4, cx, cy, x, y);
+      drawPlanetSprite(PLANET_FINDS_AT + at[k]->finds[f] - 1, x, y);
+    }
+  }
+  g_planetInk = 1;
 }
 
 // Text on the planet, shortened to fit.
@@ -6785,7 +7089,7 @@ static void drawPlanetText(const uint8_t* font, const String& textIn, int baseli
   while (text.length() > 0 && u8g2.getUTF8Width(text.c_str()) > maxW) text.remove(text.length() - 1);
   text = text.substring(0, utf8CompletePrefixLen(text));
   int w = u8g2.getUTF8Width(text.c_str());
-  gfx.fillRect((SCREEN_W - w) / 2 - 2, baseline - u8g2.getFontAscent(), w + 4, u8g2.getFontAscent() + 1, 0);
+  gfx.fillRect((SCREEN_W - w) / 2 - 4, baseline - u8g2.getFontAscent() - 1, w + 8, u8g2.getFontAscent() + 3, 0);
   u8g2.setCursor((SCREEN_W - w) / 2, baseline);
   u8g2.print(text.c_str());
 }
@@ -6802,18 +7106,91 @@ static String planetSiteLabel(const PlanetSite& site) {
   return name + ", " + String((int)site.permille / 10) + "% gelesen";
 }
 
-// news replaces the description of the site
-static void drawPlanetView(int center, const String& news, const char* legend) {
+static void drawPlanetView(int center, const String& title, const String& line, const char* legend) {
   drawPlanetScene(center);
-  bool vacant = center >= g_planet.head.count;
-  String title = vacant ? String("Freier Bauplatz") : String(g_planet.sites[center].title);
-  String line = vacant ? (g_planet.head.count == 0 ? String("Lies ein Buch, dann wächst hier etwas.")
-                                                 : String("Platz für dein nächstes Buch"))
-                     : planetSiteLabel(g_planet.sites[center]);
-  if (news.length() > 0) line = news;
   drawPlanetText(u8g2_font_helvB08_te, title, 98, 190);
   drawPlanetText(u8g2_font_helvR08_te, line, 110, 220);
   drawPlanetText(u8g2_font_5x7_tf, legend, SCREEN_H - 2, 240);
+}
+
+// The whole planet with all its buildings on the left, how things stand on the right
+static void drawPlanetGlobe(int world, const String& news, const char* legend1, const char* legend2) {
+  const int cx = 61, cy = 61;
+  const uint8_t style = g_planet.extra.worlds[world];
+  g_planetInk = style == WORLD_NIGHT ? 0 : 1;
+  if (!g_planetInk) gfx.fillRect(0, 0, 123, SCREEN_H, 1);
+  for (int i = 0; i < 14; i++) {
+    uint32_t h = planetHash(world + 3, i);
+    int x = 3 + h % 116, y = 3 + (h >> 10) % 116;
+    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < 58 * 58) continue;
+    drawPlanetStar(x, y);
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    for (int k = 0; k < PLANET_WORLD_SITES; k++) {
+      int i = world * PLANET_WORLD_SITES + k;
+      if (i >= g_planet.head.count) continue;
+      const PlanetSite& site = g_planet.sites[i];
+      // Turned by 0, 30 or 60 degrees plus quarter turns
+      if (pass == 0) {
+        int angle = k * 60 + 30;
+        uint8_t tree = site.green[UNIT_TREE_BETWEEN] != PLANET_OPEN ? site.green[UNIT_TREE_BETWEEN]
+                     : site.green[UNIT_TREE_RIGHT] != PLANET_OPEN ? site.green[UNIT_TREE_RIGHT] : site.green[UNIT_TREE_LEFT];
+        if (tree != PLANET_OPEN) drawPlanetSprite(PLANET_GLOBE_TREES_AT + tree * 3 + angle % 90 / 30, cx, cy, angle / 90);
+      } else if (site.building != PLANET_OPEN) {
+        int angle = k * 60;
+        drawPlanetSprite(PLANET_GLOBE_AT + site.building * 15 + (planetStage(site) - 1) * 3 + angle % 90 / 30, cx, cy, angle / 90);
+      }
+    }
+  }
+  drawPlanetSprite(planetWorldDisc(style), cx, cy);
+  g_planetInk = 1;
+
+  int y = 14;
+  auto row = [&](const uint8_t* font, const String& text, int step) {
+    u8g2.setFont(font);
+    u8g2.setCursor(129, y);
+    u8g2.print(text.c_str());
+    y += step;
+  };
+  int started, finished;
+  planetWorldBooks(world, started, finished);
+  row(u8g2_font_helvB12_te, planetWorldName(style), 14);
+  row(u8g2_font_helvR08_te, "Welt " + String(world + 1) + ": " + String(finished) + " von " + String(PLANET_WORLD_SITES) + " fertig", 12);
+  int left = (world + 1) * PLANET_WORLD_SITES - started;
+  if (finished >= PLANET_WORLD_SITES) row(u8g2_font_helvB08_te, "Welt vollendet!", 17);
+  else if (started >= PLANET_WORLD_SITES) row(u8g2_font_helvR08_te, "Alle Plätze belegt", 17);
+  else row(u8g2_font_helvR08_te, String(left) + (left == 1 ? " Platz frei" : " Plätze frei"), 17);
+  int todo = PLANET_DAY_PAGES - planetPagesToday();
+  row(u8g2_font_helvB08_te, todo > 0 ? "Heute noch " + String(todo) + (todo == 1 ? " Seite" : " Seiten") : String("Heute geschafft!"), 12);
+  int series = planetSeries();
+  row(u8g2_font_helvR08_te, "Serie: " + String(series) + (series == 1 ? " Tag" : " Tage"), 12);
+  row(u8g2_font_helvR08_te, "Fundstücke: " + String(planetFindsKnown()) + " von " + String(PLANET_FINDS), 13);
+  if (news.length() > 0) row(u8g2_font_helvB08_te, news, 0);
+  u8g2.setFont(u8g2_font_5x7_tf);
+  u8g2.setCursor(129, SCREEN_H - 11);
+  u8g2.print(legend1);
+  u8g2.setCursor(129, SCREEN_H - 2);
+  u8g2.print(legend2);
+}
+
+static void drawPlanetAlbum() {
+  String title = "Fundstücke: " + String(planetFindsKnown()) + " von " + String(PLANET_FINDS);
+  const int top = drawSectionHeader(title.c_str(), true) - UI_HEADER_GAP - 9;
+  const int cols = 8, cellW = SCREEN_W / cols;
+  const int cellH = (SCREEN_H - 10 - top) / 3;
+  for (int i = 0; i < PLANET_FINDS; i++) {
+    const int x = (i % cols) * cellW + cellW / 2 + 1;
+    const int base = top + (i / cols + 1) * cellH - 1;
+    if (g_planet.extra.finds[i] > 0) {
+      drawPlanetSprite(PLANET_FINDS_AT + PLANET_FINDS + i, x, base);
+    } else {
+      gfx.drawRoundRect(x - 10, base - 20, 20, 20, 4, 1);
+      u8g2.setFont(u8g2_font_helvR08_te);
+      u8g2.setCursor(x - 3, base - 6);
+      u8g2.print("?");
+    }
+  }
+  drawCenteredText(u8g2_font_5x7_tf, "1x: weiter   3x: Apps", SCREEN_H - 1);
 }
 
 // Shows the site of the last read book.
@@ -6823,25 +7200,48 @@ static void drawPlanetLockScreen() {
   drawPlanetScene(g_planet.head.last);
   bool empty = g_planet.head.count == 0;
   const PlanetSite& site = g_planet.sites[g_planet.head.last];
-  String line = empty ? String("PALA") : String((int)site.permille / 10) + "% gelesen";
+  String line = empty ? String("PALA") : planetNextStep(site, true);
+  if (line.length() == 0) line = site.permille >= 1000 ? String("Zu Ende gelesen") : String((int)site.permille / 10) + "% gelesen";
   if (!empty && site.damage > 0) line = "Baufällig, noch " + String(planetRepairPages(site)) + " Seiten";
   if (g_battery.valid) {
-    line += g_battery.pctShown < 10 ? String("   Bitte laden! ") : String("   Akku ");
+    line += g_battery.pctShown < 10 ? String("  Laden! ") : String("  Akku ");
     line += String(g_battery.pctShown) + "%";
   }
   drawPlanetText(u8g2_font_helvB08_te, empty ? String("Noch unbewohnt") : String(site.title), 98, 190);
-  drawPlanetText(u8g2_font_helvR08_te, line, 113, 210);
+  drawPlanetText(u8g2_font_helvR08_te, line, 113, 214);
 }
 
-static bool planetSiteHasChoice(int i) {
-  return i < g_planet.head.count && planetOpenSlot(g_planet.sites[i], 0) >= 0;
+static int planetShownWorld() {
+  return (g_planet.head.last / PLANET_WORLD_SITES + g_planetPage) % planetWorldCount();
+}
+
+static int planetWorldChoice(int world) {
+  for (int k = 0; k < PLANET_WORLD_SITES; k++) {
+    if (planetOpenChoice(world * PLANET_WORLD_SITES + k, 0) >= 0) return world * PLANET_WORLD_SITES + k;
+  }
+  return -1;
 }
 
 static void drawPlanet() {
   prepareMenuFrame();
-  drawPlanetView(g_planetSite, g_planetNews,
-                 planetSiteHasChoice(g_planetSite) ? "1x: drehen   2x: aussuchen   halten: Lockscreen"
-                                                   : "1x: drehen   2x: Zahlen   halten: Lockscreen");
+  if (g_planetZoom) {
+    const int i = g_planetSite;
+    const bool vacant = i >= g_planet.head.count;
+    String title = vacant ? String("Freier Bauplatz") : String(g_planet.sites[i].title);
+    String line = !vacant ? planetSiteLabel(g_planet.sites[i])
+                          : g_planet.head.count == 0 ? String("Lies ein Buch, dann wächst hier etwas.")
+                                                     : String("Platz für dein nächstes Buch");
+    if (g_planetNews.length() > 0) line = g_planetNews;
+    drawPlanetView(i, title, line, planetOpenChoice(i, 0) >= 0 ? "1x: drehen   2x: aussuchen   halten: Lockscreen"
+                                                               : "1x: drehen  2x: Planet  halten: Lockscreen");
+  } else if (g_planetPage < planetWorldCount()) {
+    const int world = planetShownWorld();
+    String news = g_planetNews;
+    if (news.length() == 0 && planetWorldChoice(world) >= 0) news = "Such dir etwas aus!";
+    drawPlanetGlobe(world, news, "1x: weiter 2x: ansehen", "halten: Lockscreen");
+  } else {
+    drawPlanetAlbum();
+  }
   u8g2.setFont(MAIN_FONT);
   display.update();
 }
@@ -6849,32 +7249,54 @@ static void drawPlanet() {
 static void enterPlanet() {
   decayPlanet();
   mode = MODE_PLANET;
-  g_planetSite = g_planet.head.last;
+  g_planetPage = 0;
+  g_planetZoom = false;
   g_planetNews = "";
   drawPlanet();
 }
 
+// Pages: globes of all worlds (the current one first), finds, statistics.
+// A double click on a globe leads to its building sites and back.
 static void handleModePlanet() {
   if (btns.shortClick) {
-    if (g_planet.head.count == 0) return;
     g_planetNews = "";
-    g_planetSite = (g_planetSite + 1) % (g_planet.head.count + 1);
+    if (g_planetZoom) {
+      const int first = g_planetSite / PLANET_WORLD_SITES * PLANET_WORLD_SITES;
+      int next = g_planetSite + 1;
+      if (next >= first + PLANET_WORLD_SITES || next > g_planet.head.count) next = first;
+      g_planetSite = next;
+    } else if (g_planetPage == planetWorldCount()) {
+      mode = MODE_STATS;
+      drawStats();
+      return;
+    } else {
+      g_planetPage++;
+    }
     drawPlanet();
   } else if (btns.doubleClick) {
     g_planetNews = "";
-    if (planetSiteHasChoice(g_planetSite)) {
-      g_build = BuildState();
-      g_build.site = g_planetSite;
-      mode = MODE_BUILD;
-      buildNext();
-    } else {
-      mode = MODE_STATS;
-      drawStats();
+    if (g_planetZoom) {
+      if (planetOpenChoice(g_planetSite, 0) >= 0) {
+        g_build = BuildState();
+        g_build.site = g_planetSite;
+        mode = MODE_BUILD;
+        buildNext();
+        return;
+      }
+      g_planetZoom = false;
+    } else if (g_planetPage < planetWorldCount()) {
+      const int world = planetShownWorld();
+      const int open = planetWorldChoice(world);
+      g_planetSite = open >= 0 ? open
+                   : g_planet.head.last / PLANET_WORLD_SITES == world ? g_planet.head.last : world * PLANET_WORLD_SITES;
+      g_planetZoom = true;
     }
+    drawPlanet();
   } else if (btns.longClick) {
     bool on = prefs.getInt("cfg_planet", 0) != 1;
     prefs.putInt("cfg_planet", on ? 1 : 0);
     g_planetNews = on ? "Lockscreen ist an" : "Lockscreen ist aus";
+    if (!g_planetZoom && g_planetPage >= planetWorldCount()) g_planetPage = 0;
     drawPlanet();
   }
 }
@@ -6884,14 +7306,17 @@ static void handleModePlanet() {
 // Called after turning a page. Returns true if the planet took over the screen.
 static bool planetInterrupt(bool atEnd) {
   int i = findPlanetSite(g_reader.currentBookKey);
-  if (i < 0) return false;
-  if (g_planet.sites[i].shown >= planetUnits(g_planet.sites[i]) && !g_planet.sites[i].repaired) return false;
+  bool build = i >= 0 && (g_planet.sites[i].shown < planetUnits(g_planet.sites[i]) || g_planet.sites[i].repaired);
+  bool find = !build && g_planet.extra.news != 0 && planetCounts(g_reader.currentBookKey, g_reader.file.size());
+  if (!build && !find) return false;
   g_build = BuildState();
-  g_build.site = i;
+  g_build.site = max(i, 0);
   g_build.inReader = true;
   g_build.atEnd = atEnd;
+  g_build.find = find;
   mode = MODE_BUILD;
-  buildNext();
+  if (find) drawBuild();
+  else buildNext();
   return true;
 }
 
@@ -6899,12 +7324,17 @@ static bool planetInterrupt(bool atEnd) {
 // planet doesn't have yet come first.
 static void makeBuildOffers() {
   const PlanetSite& site = g_planet.sites[g_build.site];
-  int count = g_build.slot == UNIT_STAGE ? PLANET_BUILDINGS : g_build.slot == UNIT_BUSH ? PLANET_BUSHES : PLANET_TREES;
+  int count = g_build.slot == UNIT_WORLD ? (int)WORLD_STYLES : g_build.slot == UNIT_STAGE ? PLANET_BUILDINGS : g_build.slot == UNIT_BUSH ? PLANET_BUSHES : PLANET_TREES;
   uint8_t used[PLANET_BUILDINGS] = {0};
   if (g_build.slot == UNIT_STAGE) {
     for (int i = 0; i < g_planet.head.count; i++) {
       uint8_t b = g_planet.sites[i].building;
       if (b != PLANET_OPEN && used[b] < 200) used[b]++;
+    }
+  }
+  if (g_build.slot == UNIT_WORLD) {
+    for (int w = 0; w < planetWorldCount(); w++) {
+      if (g_planet.extra.worlds[w] < WORLD_STYLES) used[g_planet.extra.worlds[w]]++;
     }
   }
   for (int k = 0; k < 3; k++) {
@@ -6920,24 +7350,26 @@ static void makeBuildOffers() {
 }
 
 static void drawBuildChoice() {
-  const bool house = g_build.slot == UNIT_STAGE;
+  const bool world = g_build.slot == UNIT_WORLD;
+  const bool house = g_build.slot == UNIT_STAGE || world;
   const int cardW = 82;
   const int base = house ? 94 : 84;
   prepareMenuFrame();
-  int top = drawSectionHeader(house ? "Neuer Bauplatz!"
+  int top = drawSectionHeader(world ? "Eine neue Welt! Welche?" : house ? "Neuer Bauplatz!"
                               : g_build.slot == UNIT_BUSH ? "Was wächst am Boden?" : "Welcher Baum?", true) - UI_HEADER_GAP - 8;
   if (!house) top = max(top, base - 50);
   const int cy = base + PLANET_RADIUS;
   for (int k = 0; k < 3; k++) {
     int cx = 2 + k * cardW + cardW / 2;
     int option = g_build.offers[k];
-    if (house) drawPlanetSprite(option * 15 + 4 * 3 + 1, cx, cy);
+    if (world) drawPlanetSprite(planetWorldDisc(option), cx, base - 33);
+    else if (house) drawPlanetSprite(option * 15 + 4 * 3 + 1, cx, cy);
     else if (g_build.slot == UNIT_BUSH) drawPlanetSprite(PLANET_BUSHES_AT + option * 3 + 1, cx + PLANET_BUSH_SHIFT, cy);
     else drawPlanetTree(option, 0, cx, cy);
   }
   // Foundations reach into the planet: cut them off at the ground
   gfx.fillRect(0, base, SCREEN_W, SCREEN_H - base, 0);
-  for (int k = 0; k < 3; k++) gfx.drawFastHLine(2 + k * cardW + 6, base, cardW - 12, 1);
+  for (int k = 0; k < 3 && !world; k++) gfx.drawFastHLine(2 + k * cardW + 6, base, cardW - 12, 1);
 
   int x = 2 + g_build.option * cardW;
   gfx.drawRoundRect(x, top, cardW, base + 4 - top, 5, 1);
@@ -6948,7 +7380,8 @@ static void drawBuildChoice() {
   int w = u8g2.getUTF8Width(name.c_str());
   u8g2.setCursor(constrain(x + (cardW - w) / 2, 2, SCREEN_W - 2 - w), base + 15);
   u8g2.print(name.c_str());
-  drawCenteredText(u8g2_font_5x7_tf, house ? "1x: weiter  2x: bauen  halten: kein Bauplatz"
+  drawCenteredText(u8g2_font_5x7_tf, world ? "1x: weiter  2x: entdecken  3x: später"
+                                   : house ? "1x: weiter  2x: bauen  halten: kein Bauplatz"
                                            : "1x: weiter  2x: pflanzen  3x: später", SCREEN_H - 2);
 }
 
@@ -6965,12 +7398,56 @@ static String buildNews() {
   return "Neu: " + planetOptionName(type, site.green[type]) + ", " + String((int)site.permille / 10) + "% gelesen";
 }
 
+static void drawPlanetFind() {
+  const PlanetExtra& x = g_planet.extra;
+  const int find = x.news - 1;
+  drawSectionHeader(find >= PLANET_FIND_LEGENDARY ? "Ein ganz seltener Fund!"
+                    : find >= PLANET_FIND_RARE ? "Ein seltenes Fundstück!" : "Fundstück!", true);
+  // Twice the album size
+  PlanetSprite sp;
+  memcpy_P(&sp, &planetSprites[PLANET_FINDS_AT + PLANET_FINDS + find], sizeof(sp));
+  const int stride = (sp.w + 7) / 8;
+  const int left = 58 - sp.w, base = 98;
+  for (int py = 0; py < sp.h; py++) {
+    for (int px = 0; px < sp.w; px++) {
+      if (pgm_read_byte(planetSpriteData + sp.offset + py * stride + px / 8) & (0x80 >> (px % 8))) {
+        gfx.fillRect(left + 2 * px, base + 2 * (sp.dy + py), 2, 2, 1);
+      }
+    }
+  }
+  gfx.drawFastHLine(18, base + 1, 80, 1);
+
+  int y = 50;
+  auto row = [&](const uint8_t* font, const String& text, int step) {
+    u8g2.setFont(font);
+    u8g2.setCursor(116, y);
+    u8g2.print(text.c_str());
+    y += step;
+  };
+  row(u8g2_font_helvB12_te, PLANET_FIND_NAMES[find], 15);
+  row(u8g2_font_helvR08_te, x.finds[find] <= 1 ? String("Neu in deiner Sammlung") : "Schon " + String(x.finds[find]) + " mal gefunden", 12);
+  row(u8g2_font_helvR08_te, String(planetFindsKnown()) + " von " + String(PLANET_FINDS) + " entdeckt", 17);
+  if (x.newsDaily) {
+    int series = planetSeries();
+    row(u8g2_font_helvB08_te, "Tagesziel! Serie: " + String(series) + (series == 1 ? " Tag" : " Tage"), 0);
+  }
+  drawCenteredText(u8g2_font_5x7_tf, "1x: weiterlesen", SCREEN_H - 2);
+}
+
 static void drawBuild() {
   if (g_build.choosing) {
     drawBuildChoice();
   } else {
     prepareMenuFrame();
-    drawPlanetView(g_build.site, buildNews(), "1x: weiterlesen");
+    if (g_build.find) {
+      drawPlanetFind();
+    } else if (g_build.globe) {
+      drawPlanetGlobe(g_build.site / PLANET_WORLD_SITES, "Buch geschafft!", "1x: weiter", "");
+    } else {
+      const PlanetSite& site = g_planet.sites[g_build.site];
+      String next = planetNextStep(site);
+      drawPlanetView(g_build.site, buildNews(), next.length() > 0 && site.damage == 0 ? next : String(site.title), "1x: weiterlesen");
+    }
   }
   u8g2.setFont(MAIN_FONT);
   display.update();
@@ -6982,12 +7459,22 @@ static void leaveBuild() {
     drawPlanet();
     return;
   }
-  if (g_build.site < g_planet.head.count) {
+  if (g_build.find) {
+    g_planet.extra.news = 0;
+    savePlanet();
+  } else if (!g_build.globe && g_build.site < g_planet.head.count) {
     PlanetSite& site = g_planet.sites[g_build.site];
     // New units since the renovation get their own screen on the next page
     if (site.repaired) site.repaired = 0;
     else site.shown = planetUnits(site);
     savePlanet();
+  }
+  // A finished book deserves a look at the whole planet.
+  if (g_build.atEnd && !g_build.find && !g_build.globe && g_build.site < g_planet.head.count) {
+    g_build.globe = true;
+    g_build.choosing = false;
+    drawBuild();
+    return;
   }
   mode = MODE_READER;
   if (g_build.atEnd) {
@@ -7001,7 +7488,7 @@ static void leaveBuild() {
 // Next open choice; after that the planet with the news (only while reading).
 static void buildNext() {
   const PlanetSite& site = g_planet.sites[g_build.site];
-  int slot = g_build.inReader && site.repaired ? -1 : planetOpenSlot(site, g_build.skipped);
+  int slot = g_build.inReader && site.repaired ? -1 : planetOpenChoice(g_build.site, g_build.skipped);
   g_build.choosing = slot >= 0;
   if (g_build.choosing) {
     g_build.slot = slot;
@@ -7028,6 +7515,9 @@ static void buildLater() {
 static void removePlanetSite(int i) {
   for (int k = i; k + 1 < g_planet.head.count; k++) g_planet.sites[k] = g_planet.sites[k + 1];
   g_planet.head.count--;
+  for (int w = 1; w < PLANET_MAX_WORLDS; w++) {
+    if (w * PLANET_WORLD_SITES >= g_planet.head.count) g_planet.extra.worlds[w] = PLANET_OPEN;
+  }
   if (g_planet.head.last >= i && g_planet.head.last > 0) g_planet.head.last--;
   if (g_planetSite >= i && g_planetSite > 0) g_planetSite--;
   savePlanet();
@@ -7044,7 +7534,8 @@ static void handleModeBuild() {
   } else if (btns.doubleClick) {
     PlanetSite& site = g_planet.sites[g_build.site];
     uint8_t choice = g_build.offers[g_build.option];
-    if (g_build.slot == UNIT_STAGE) site.building = choice;
+    if (g_build.slot == UNIT_WORLD) g_planet.extra.worlds[g_build.site / PLANET_WORLD_SITES] = choice;
+    else if (g_build.slot == UNIT_STAGE) site.building = choice;
     else site.green[g_build.slot] = choice;
     savePlanet();
     buildNext();
