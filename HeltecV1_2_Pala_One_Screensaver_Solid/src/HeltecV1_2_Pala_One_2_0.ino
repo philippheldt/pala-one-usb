@@ -589,6 +589,8 @@ static void updatePlanet();
 static void renamePlanetSite(const String& oldKey, const String& newKey, const String& title);
 static bool planetInterrupt(bool atEnd);
 static bool planetPending();
+static bool planetUnfinished(const String& bookKey);
+static void planetBookDeleted(const String& bookKey);
 static bool planetLockScreenOn();
 static bool planetCanExclude();
 extern String g_planetNote;
@@ -1354,6 +1356,7 @@ static String bmKeyFor(const String& bookKey) {
 
 static void deleteBookMetadata(const String& path) {
   String key = prefKeyForBook(path);
+  planetBookDeleted(key);
   prefs.remove((key + "_p").c_str());
   prefs.remove((key + "_s").c_str());
   prefs.remove((key + "_n").c_str());
@@ -5598,7 +5601,9 @@ static void handleModeLibrary() {
       if (entryType == LIB_ENTRY_BOOK && entryRef >= 0 && entryRef < g_library.bookCount) {
         String fileToDelete = String(g_library.books[entryRef].path);
         if (runChoiceDialog("Buch l\xC3\xB6schen?", bookDisplayName(fileToDelete),
-                            "Wird vom Pala entfernt.", "L\xC3\xB6schen", "Behalten")) {
+                            planetUnfinished(prefKeyForBook(fileToDelete)) ? "Auch der Bauplatz geht weg."
+                                                                           : "Wird vom Pala entfernt.",
+                            "L\xC3\xB6schen", "Behalten")) {
           deleteBookFile(fileToDelete);
           if (g_library.bookCount == 0) g_library.booksFolderMode = false;
         }
@@ -7448,7 +7453,22 @@ static void removePlanetSite(int i) {
   }
   if (g_planet.head.last >= i && g_planet.head.last > 0) g_planet.head.last--;
   if (g_planetSite >= i && g_planetSite > 0) g_planetSite--;
+  g_planetPage = min(g_planetPage, planetWorldCount());
   savePlanet();
+}
+
+static bool planetUnfinished(const String& bookKey) {
+  const int i = findPlanetSite(bookKey);
+  return i >= 0 && g_planet.sites[i].permille < 1000;
+}
+
+// Finished buildings stay forever. Without its book, an unfinished one could
+// only fall into ruin and would block its place: it goes, the finds stay.
+static void planetBookDeleted(const String& bookKey) {
+  if (!planetUnfinished(bookKey)) return;
+  removePlanetSite(findPlanetSite(bookKey));
+  // Deleted over USB while its building site was on the screen
+  if (mode == MODE_BUILD) enterLibraryRoot(true);
 }
 
 // Reading plans and the like can be taken off the planet as long as they aren't finished.
