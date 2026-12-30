@@ -1,4 +1,5 @@
 #include <heltec-eink-modules.h>
+#include "pala_planet_assets.h"
 EInkDisplay_WirelessPaperV1_2 display;
 
 
@@ -57,6 +58,13 @@ static const uint32_t STATS_MIN_PAGE_MS = 3000;     // faster = skimming, not co
 static const uint32_t STATS_MAX_PAGE_MS = 300000;   // longer = put aside, capped
 static const uint32_t STATS_FLUSH_PAGES = 5;
 static const uint32_t STATS_MIN_ESTIMATE_S = 180;
+static const int PIG_GOAL = 100;
+static const uint32_t PIG_PALA_DELAY_MS = 1800;
+static const int PLANET_MIN_SITES = 4;
+static const int PLANET_MAX_SITES = 8;
+static const uint32_t PLANET_BYTES_PER_SITE = 50000;
+static const int PLANET_UNITS_PER_SITE = 9;     // 5 building stages, 3 trees, 1 bush
+static const int PLANET_TOP = 70;               // highest point of the horizon
 
 static const int FULL_REFRESH_EVERY_N_PAGES = 100;
 static const int MENU_FULL_REFRESH_EVERY = 60;
@@ -97,7 +105,9 @@ enum Mode {
   MODE_CHAPTERS,
   MODE_TIMER,
   MODE_DICE,
-  MODE_STATS
+  MODE_STATS,
+  MODE_PIG,
+  MODE_PLANET
 };
 
 enum ReaderLongPressAction {
@@ -112,9 +122,10 @@ enum LibraryEntryType {
   LIB_ENTRY_BOOKMARKS,
   LIB_ENTRY_LIST,
   LIB_ENTRY_APPS,
-  LIB_ENTRY_STATS,
+  LIB_ENTRY_PLANET,
   LIB_ENTRY_TIMER,
   LIB_ENTRY_DICE,
+  LIB_ENTRY_PIG,
   LIB_ENTRY_SETTINGS,
   LIB_ENTRY_ABOUT,
   LIB_ENTRY_UPLOAD
@@ -258,8 +269,47 @@ struct StatsState {
   uint32_t pages = 0;
   uint32_t ms = 0;
   uint32_t bytes = 0;
+  uint32_t furthest = 0;
   bool finished = false;
   bool moved = false;
+};
+
+enum PigPhase : uint8_t { PIG_SETUP, PIG_PLAY, PIG_OVER };
+enum PigEvent : uint8_t { PIG_EV_NONE, PIG_EV_BUST, PIG_EV_BANK };
+
+// Saved as a blob so that a game survives deep sleep.
+struct PigGame {
+  uint8_t phase = PIG_SETUP;
+  uint8_t players = 2;
+  uint8_t vsPala = 0;       // player 1 (index) is the device
+  uint8_t starter = 0;
+  uint8_t current = 0;
+  uint8_t die = 0;          // 0 = nothing rolled yet
+  uint8_t pot = 0;
+  uint8_t event = PIG_EV_NONE;
+  uint8_t eventPlayer = 0;
+  uint8_t eventPoints = 0;
+  uint8_t scores[4] = {0, 0, 0, 0};
+};
+
+// The planet of the last opened book. Kept as a snapshot so that it survives
+// deleting the finished book.
+struct PlanetData {
+  uint32_t seed = 0;
+  uint32_t seconds = 0;
+  uint32_t secondsLeft = 0;   // 0 = not known yet
+  uint16_t permille = 0;
+  uint8_t sites = 0;          // building sites, more for longer books; 0 = no planet
+  uint8_t finished = 0;
+};
+
+enum PlanetUnit { UNIT_STAGE, UNIT_BUSH, UNIT_TREE_LEFT, UNIT_TREE_RIGHT, UNIT_TREE_BETWEEN };
+
+struct PlanetBuild {
+  uint8_t units[PLANET_MAX_SITES] = {0};   // finished units per site
+  int done = 0;
+  int total = 0;
+  int lastSite = 0;                        // where something was built last
 };
 
 struct UploadState {
@@ -392,6 +442,12 @@ SettingsUiState g_settingsUi;
 TimerState g_timer;
 DiceState g_dice;
 StatsState g_stats;
+PigGame g_pig;
+int g_pigOption = 1;          // 0 = against the device, 1..3 = 2..4 players
+uint32_t g_pigNextMs = 0;
+int g_planetSite = 0;
+bool g_planetTurned = false;
+String g_planetNews;
 UploadState g_upload;
 SerialUploadState g_serUp;
 BatteryState g_battery;
@@ -500,8 +556,16 @@ static void statsPageShown(uint32_t offset);
 static void statsPageRead(uint32_t endOffset);
 static void statsFlush();
 static void drawStats();
+static void savePlanet();
+static void drawPlanet();
 static void handleModeStats();
 static void enterDice();
+static void enterPig();
+static void savePig();
+static void handleModePig();
+static void enterPlanet();
+static void drawPlanetView(bool lockScreen);
+static void handleModePlanet();
 static void handleModeDice();
 static void handleModeSettings();
 static void drawBookmarksBookSelect();
@@ -1251,6 +1315,7 @@ static void deleteBookMetadata(const String& path) {
   String key = prefKeyForBook(path);
   prefs.remove((key + "_p").c_str());
   prefs.remove((key + "_s").c_str());
+  prefs.remove((key + "_m").c_str());
   if (prefs.getString("stats_last", "") == path) prefs.remove("stats_last");
   prefs.remove(bmKeyFor(key).c_str());
   String cachePath = pageCachePathForBook(path);
@@ -1277,6 +1342,11 @@ static void migrateBookMetadata(const String& oldPath, const String& newPath) {
   if (stats != 0) {
     prefs.putULong64((newKey + "_s").c_str(), stats);
     prefs.remove((oldKey + "_s").c_str());
+  }
+  uint32_t furthest = prefs.getUInt((oldKey + "_m").c_str(), 0);
+  if (furthest != 0) {
+    prefs.putUInt((newKey + "_m").c_str(), furthest);
+    prefs.remove((oldKey + "_m").c_str());
   }
   if (prefs.getString("stats_last", "") == oldPath) prefs.putString("stats_last", newPath);
 
@@ -1429,9 +1499,10 @@ static String libraryEntryLabel(int idx) {
     case LIB_ENTRY_BOOKMARKS: return "Bookmarks";
     case LIB_ENTRY_LIST:      return "List";
     case LIB_ENTRY_APPS:      return "Apps";
-    case LIB_ENTRY_STATS:     return "Statistik";
+    case LIB_ENTRY_PLANET:    return "Leseplanet";
     case LIB_ENTRY_TIMER:     return "Timer";
     case LIB_ENTRY_DICE:      return "W\xC3\xBCrfel";
+    case LIB_ENTRY_PIG:       return "Pig";
     case LIB_ENTRY_SETTINGS:  return "Settings";
     case LIB_ENTRY_ABOUT:     return "Device";
     case LIB_ENTRY_UPLOAD:    return "Upload";
@@ -1450,7 +1521,7 @@ static void buildLibraryEntries() {
       g_library.entryCount++;
     }
   } else if (g_library.appsMode) {
-    static const LibraryEntryType apps[] = {LIB_ENTRY_STATS, LIB_ENTRY_TIMER, LIB_ENTRY_DICE};
+    static const LibraryEntryType apps[] = {LIB_ENTRY_PLANET, LIB_ENTRY_TIMER, LIB_ENTRY_DICE, LIB_ENTRY_PIG};
     for (LibraryEntryType app : apps) {
       g_library.entryTypes[g_library.entryCount] = app;
       g_library.entryRefs[g_library.entryCount] = -1;
@@ -2973,9 +3044,10 @@ static void drawLibrary() {
     bool isSystem = (g_library.entryTypes[idx] == LIB_ENTRY_BOOKMARKS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_LIST ||
                      g_library.entryTypes[idx] == LIB_ENTRY_APPS ||
-                     g_library.entryTypes[idx] == LIB_ENTRY_STATS ||
+                     g_library.entryTypes[idx] == LIB_ENTRY_PLANET ||
                      g_library.entryTypes[idx] == LIB_ENTRY_TIMER ||
                      g_library.entryTypes[idx] == LIB_ENTRY_DICE ||
+                     g_library.entryTypes[idx] == LIB_ENTRY_PIG ||
                      g_library.entryTypes[idx] == LIB_ENTRY_SETTINGS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_ABOUT ||
                      g_library.entryTypes[idx] == LIB_ENTRY_UPLOAD);
@@ -3975,6 +4047,7 @@ static void doFactoryReset() {
   syncWakeState(false);
 
   prefs.clear();
+  g_pig = PigGame();
   FS.end();
   delay(100);
   FS.format();
@@ -5048,6 +5121,12 @@ static void drawSleepScreen() {
   display.clear();
   beginPageCanvas();
 
+  if (prefs.getInt("cfg_planet", 0) == 1) {
+    drawPlanetView(true);
+    display.update();
+    return;
+  }
+
   File sf = FS.open("/sleep.bin", "r");
   if (sf && sf.size() >= 3904) {
     static uint8_t sleepBuf[3904];
@@ -5094,6 +5173,8 @@ static void goToSleep() {
 
   bool wasReading = (mode == MODE_READER || mode == MODE_BM_PREVIEW) && g_reader.currentBookPath.length() > 0;
   syncWakeState(wasReading);
+  savePig();
+  if (mode == MODE_PIG && g_pig.phase == PIG_PLAY) prefs.putInt("wake_mode", 3);
   if (mode == MODE_TIMER) {
     digitalWrite(LED_BUILTIN, LOW);
     if (g_timer.phase == TIMER_PAUSED) {
@@ -5196,6 +5277,12 @@ void setup() {
       resetInputFrontend();
       restored = true;
     }
+  }
+  if (prefs.getInt("wake_mode", 0) == 3) {
+    prefs.putInt("wake_mode", 0);
+    enterPig();
+    resetInputFrontend();
+    restored = true;
   }
   if (!restored && prefs.getInt("wake_mode", 0) == 1) {
     String wp = prefs.getString("wake_path", "");
@@ -5483,13 +5570,12 @@ static void handleModeLibrary() {
   }
 
   if (entryType == LIB_ENTRY_APPS) {
-    enterAppsList(LIB_ENTRY_STATS);
+    enterAppsList(LIB_ENTRY_PLANET);
     return;
   }
 
-  if (entryType == LIB_ENTRY_STATS) {
-    mode = MODE_STATS;
-    drawStats();
+  if (entryType == LIB_ENTRY_PLANET) {
+    enterPlanet();
     return;
   }
 
@@ -5500,6 +5586,11 @@ static void handleModeLibrary() {
 
   if (entryType == LIB_ENTRY_DICE) {
     enterDice();
+    return;
+  }
+
+  if (entryType == LIB_ENTRY_PIG) {
+    enterPig();
     return;
   }
 
@@ -5735,11 +5826,13 @@ static void drawDice() {
   display.update();
 }
 
+// With the radio off the hardware RNG has less entropy; mix in press timing.
+static uint32_t randomBelow(uint32_t n) {
+  return (esp_random() ^ ((uint32_t)micros() * 2654435761UL)) % n;
+}
+
 static void rollDice() {
-  // With the radio off the hardware RNG has less entropy; mix in press timing.
-  for (int i = 0; i < g_dice.count; i++) {
-    g_dice.values[i] = (uint8_t)((esp_random() ^ ((uint32_t)micros() * 2654435761UL)) % 6 + 1);
-  }
+  for (int i = 0; i < g_dice.count; i++) g_dice.values[i] = (uint8_t)(randomBelow(6) + 1);
   g_dice.rolls++;
   drawDice();
 }
@@ -5794,6 +5887,7 @@ static void statsPageRead(uint32_t endOffset) {
   g_stats.pageShownMs = 0;
   if (ms < STATS_MIN_PAGE_MS || endOffset <= g_stats.pageOffset) return;
 
+  g_stats.furthest = endOffset;
   g_stats.pages++;
   g_stats.ms += min(ms, STATS_MAX_PAGE_MS);
   g_stats.bytes += endOffset - g_stats.pageOffset;
@@ -5823,6 +5917,7 @@ static void statsFlush() {
       prefs.putString("stats_last", g_reader.currentBookPath);
     }
     prefs.putUInt("stats_pos", g_stats.pageOffset);
+    savePlanet();
   }
   g_stats = StatsState();
 }
@@ -5892,14 +5987,604 @@ static void drawStats() {
     row(u8g2_font_helvR08_te, last);
   }
 
-  drawCenteredText(u8g2_font_5x7_tf, "1x: zur\xC3\xBC" "ck", SCREEN_H - 2);
+  drawCenteredText(u8g2_font_5x7_tf, "1x: zum Planeten   3x: Apps", SCREEN_H - 2);
   u8g2.setFont(MAIN_FONT);
   display.update();
 }
 
 static void handleModeStats() {
   if (btns.shortClick || btns.doubleClick || btns.longClick) {
-    enterAppsList(LIB_ENTRY_STATS);
+    mode = MODE_PLANET;
+    drawPlanet();
+  }
+}
+
+// ============================================================================
+//  Pig (dice game, 2-4 players or against the device)
+//  - short = roll, double = bank the pot, long = new game (asks first)
+//  - triple = Apps list; the game is kept
+//  There is no extra "pass the device" step: a short click always rolls for
+//  the player named in the banner.
+// ============================================================================
+static String pigName(int player) {
+  if (g_pig.vsPala) return player == 0 ? "Du" : "Pala";
+  return String("Spieler ") + String(player + 1);
+}
+
+static bool pigPalaTurn() {
+  return g_pig.phase == PIG_PLAY && g_pig.vsPala && g_pig.current == 1;
+}
+
+static void savePig() {
+  if (g_pig.phase == PIG_PLAY) prefs.putBytes("pig_game", &g_pig, sizeof(g_pig));
+  else if (prefs.isKey("pig_game")) prefs.remove("pig_game");
+}
+
+static bool loadPig() {
+  if (!prefs.isKey("pig_game")) return false;
+  PigGame g;
+  if (prefs.getBytes("pig_game", &g, sizeof(g)) != sizeof(g)) return false;
+  if (g.phase != PIG_PLAY || g.players < 2 || g.players > 4 || g.current >= g.players ||
+      g.eventPlayer >= g.players || g.die > 6) return false;
+  g_pig = g;
+  return true;
+}
+
+static void drawInvertedText(const uint8_t* font, int x, int baseline, const String& text) {
+  u8g2.setFont(font);
+  u8g2.setForegroundColor(0);
+  u8g2.setBackgroundColor(1);
+  u8g2.setCursor(x, baseline);
+  u8g2.print(text.c_str());
+  u8g2.setForegroundColor(1);
+  u8g2.setBackgroundColor(0);
+}
+
+static void drawPigSetup() {
+  drawSectionHeader("Pig", true);
+  static const char* const options[] = {"Gegen Pala", "2 Spieler", "3 Spieler", "4 Spieler"};
+  for (int i = 0; i < 4; i++) {
+    int y = 28 + i * 19;
+    if (i == g_pigOption) {
+      gfx.fillRoundRect(4, y, 92, 17, 3, 1);
+      drawInvertedText(u8g2_font_helvB08_te, 12, y + 12, options[i]);
+    } else {
+      gfx.drawRoundRect(4, y, 92, 17, 3, 1);
+      u8g2.setFont(u8g2_font_helvR08_te);
+      u8g2.setCursor(12, y + 12);
+      u8g2.print(options[i]);
+    }
+  }
+  static const char* const rules[] = {"Würfle, so oft du willst,", "und sammle Punkte im Topf.",
+                                      "Rechtzeitig sichern:", "Bei einer 1 ist er weg!",
+                                      "Wer zuerst 100 hat, siegt."};
+  u8g2.setFont(u8g2_font_helvR08_te);
+  for (int i = 0; i < 5; i++) {
+    u8g2.setCursor(106, 40 + i * 14);
+    u8g2.print(rules[i]);
+  }
+  drawCenteredText(u8g2_font_5x7_tf, "1x: ändern   2x: Start   3x: Apps", SCREEN_H - 2);
+}
+
+static void drawPigBoard() {
+  // The header names the player whose turn it is.
+  String turn = (g_pig.vsPala && g_pig.current == 0) ? String("Du bist dran")
+                                                     : pigName(g_pig.current) + " ist dran";
+  drawSectionHeader(turn.c_str(), true);
+
+  if (g_pig.die > 0) {
+    drawDie(6, 26, 66, g_pig.die);
+  } else {
+    gfx.drawRoundRect(6, 26, 66, 66, 11, 1);
+    u8g2.setFont(u8g2_font_logisoso28_tf);
+    u8g2.setCursor(39 - u8g2.getUTF8Width("?") / 2, 73);
+    u8g2.print("?");
+  }
+
+  // Pot
+  const int potCx = 109;
+  u8g2.setFont(u8g2_font_helvB08_te);
+  u8g2.setCursor(potCx - u8g2.getUTF8Width("Topf") / 2, 38);
+  u8g2.print("Topf");
+  String pot = String((int)g_pig.pot);
+  u8g2.setFont(u8g2_font_logisoso28_tf);
+  u8g2.setCursor(potCx - u8g2.getUTF8Width(pot.c_str()) / 2, 77);
+  u8g2.print(pot.c_str());
+
+  // Scores with a small progress bar towards the goal
+  const int px = 146, pw = 100;
+  const int rowH = g_pig.players == 2 ? 34 : g_pig.players == 3 ? 23 : 17;
+  for (int i = 0; i < g_pig.players; i++) {
+    int y = 25 + i * rowH;
+    int h = rowH - 2;
+    bool active = (i == g_pig.current);
+    if (active) gfx.fillRoundRect(px, y, pw, h, 3, 1);
+    else gfx.drawRoundRect(px, y, pw, h, 3, 1);
+    int color = active ? 0 : 1;
+    int baseline = y + (h - 4) / 2 + 5;
+    String score = String((int)g_pig.scores[i]);
+    u8g2.setForegroundColor(color);
+    u8g2.setBackgroundColor(1 - color);
+    u8g2.setFont(u8g2_font_helvB08_te);
+    u8g2.setCursor(px + 6, baseline);
+    u8g2.print(pigName(i).c_str());
+    u8g2.setCursor(px + pw - 6 - u8g2.getUTF8Width(score.c_str()), baseline);
+    u8g2.print(score.c_str());
+    u8g2.setForegroundColor(1);
+    u8g2.setBackgroundColor(0);
+    gfx.fillRect(px + 6, y + h - 3, (pw - 12) * min((int)g_pig.scores[i], PIG_GOAL) / PIG_GOAL, 2, color);
+  }
+
+  // What just happened
+  String info;
+  if (g_pig.event == PIG_EV_BUST) {
+    info = pigName(g_pig.eventPlayer) + ": Eine 1! ";
+    if (g_pig.eventPoints == 0) info += "Nichts verloren.";
+    else info += String((int)g_pig.eventPoints) + (g_pig.eventPoints == 1 ? " Punkt weg." : " Punkte weg.");
+  } else if (g_pig.event == PIG_EV_BANK) {
+    info = pigName(g_pig.eventPlayer) + ": " + String((int)g_pig.eventPoints) + " Punkte gesichert.";
+  } else if (g_pig.pot > 0) {
+    info = String("Gesichert wären es ") + String((int)(g_pig.scores[g_pig.current] + g_pig.pot)) + ".";
+  } else {
+    info = "Los geht's!";
+  }
+  drawCenteredText(u8g2_font_helvB08_te, info.c_str(), 106);
+  drawCenteredText(u8g2_font_5x7_tf,
+                   pigPalaTurn() ? "Pala würfelt ..." : "1x: würfeln   2x: sichern   halten: neues Spiel",
+                   SCREEN_H - 2);
+}
+
+static void drawPigOver() {
+  drawSectionHeader("Pig", true);
+  String title = (g_pig.vsPala && g_pig.current == 0) ? String("Du gewinnst!")
+                                                      : pigName(g_pig.current) + " gewinnt!";
+  drawCenteredText(u8g2_font_helvB18_te, title.c_str(), 45);
+
+  // Final ranking
+  int order[4] = {0, 1, 2, 3};
+  for (int i = 0; i < g_pig.players; i++) {
+    for (int k = i + 1; k < g_pig.players; k++) {
+      if (g_pig.scores[order[k]] > g_pig.scores[order[i]]) { int t = order[i]; order[i] = order[k]; order[k] = t; }
+    }
+  }
+  for (int i = 0; i < g_pig.players; i++) {
+    int y = 63 + i * 15;
+    String score = String((int)g_pig.scores[order[i]]);
+    u8g2.setFont(i == 0 ? u8g2_font_helvB10_te : u8g2_font_helvR10_te);
+    u8g2.setCursor(65, y);
+    u8g2.print((String(i + 1) + ".  " + pigName(order[i])).c_str());
+    u8g2.setCursor(185 - u8g2.getUTF8Width(score.c_str()), y);
+    u8g2.print(score.c_str());
+  }
+  drawCenteredText(u8g2_font_5x7_tf, "1x: Revanche   2x: Spielerzahl   3x: Apps", SCREEN_H - 2);
+}
+
+static void drawPig() {
+  prepareMenuFrame();
+  if (g_pig.phase == PIG_SETUP) drawPigSetup();
+  else if (g_pig.phase == PIG_PLAY) drawPigBoard();
+  else drawPigOver();
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+  g_pigNextMs = millis() + PIG_PALA_DELAY_MS;
+}
+
+static void startPig(int starter) {
+  g_pig = PigGame();
+  g_pig.phase = PIG_PLAY;
+  g_pig.vsPala = g_pigOption == 0 ? 1 : 0;
+  g_pig.players = g_pigOption == 0 ? 2 : g_pigOption + 1;
+  g_pig.starter = starter % g_pig.players;
+  g_pig.current = g_pig.starter;
+  drawPig();
+}
+
+static void pigEndTurn(PigEvent event) {
+  g_pig.event = event;
+  g_pig.eventPlayer = g_pig.current;
+  g_pig.eventPoints = g_pig.pot;
+  g_pig.pot = 0;
+  g_pig.current = (g_pig.current + 1) % g_pig.players;
+}
+
+static void pigRoll() {
+  g_pig.event = PIG_EV_NONE;
+  g_pig.die = (uint8_t)(randomBelow(6) + 1);
+  if (g_pig.die == 1) {
+    pigEndTurn(PIG_EV_BUST);
+  } else {
+    g_pig.pot += g_pig.die;
+    if (g_pig.scores[g_pig.current] + g_pig.pot >= PIG_GOAL) {   // no need to bank the winning roll
+      g_pig.scores[g_pig.current] += g_pig.pot;
+      g_pig.pot = 0;
+      g_pig.phase = PIG_OVER;
+      savePig();
+    }
+  }
+  drawPig();
+}
+
+static void pigBank() {
+  if (g_pig.pot == 0) return;
+  g_pig.scores[g_pig.current] += g_pig.pot;
+  pigEndTurn(PIG_EV_BANK);
+  drawPig();
+}
+
+// "End race or keep pace" strategy (Neller & Presser), close to optimal play.
+static bool pigPalaWantsRoll() {
+  int own = g_pig.scores[1], other = g_pig.scores[0];
+  if (g_pig.pot == 0 || own >= 71 || other >= 71) return true;
+  return g_pig.pot < 21 + (other - own) / 8;
+}
+
+static void enterPig() {
+  mode = MODE_PIG;
+  if (g_pig.phase != PIG_PLAY && !loadPig()) {
+    g_pig = PigGame();
+    g_pigOption = constrain((int)prefs.getInt("cfg_pig", 1), 0, 3);
+  } else {
+    g_pigOption = g_pig.vsPala ? 0 : g_pig.players - 1;
+  }
+  drawPig();
+}
+
+static void handleModePig() {
+  if (g_pig.phase == PIG_SETUP) {
+    if (btns.shortClick) {
+      g_pigOption = (g_pigOption + 1) % 4;
+      drawPig();
+    } else if (btns.doubleClick) {
+      prefs.putInt("cfg_pig", g_pigOption);
+      startPig(0);
+    }
+    return;
+  }
+
+  if (g_pig.phase == PIG_OVER) {
+    if (btns.shortClick) {
+      startPig(g_pig.starter + 1);
+    } else if (btns.doubleClick || btns.longClick) {
+      g_pig.phase = PIG_SETUP;
+      drawPig();
+    }
+    return;
+  }
+
+  if (btns.longClick) {
+    if (runChoiceDialog("Neues Spiel?", "Das laufende Spiel wird beendet.", "", "Neues Spiel", "Weiterspielen")) {
+      g_pig.phase = PIG_SETUP;
+      savePig();
+    }
+    drawPig();
+  } else if (pigPalaTurn()) {
+    if ((int32_t)(millis() - g_pigNextMs) >= 0) {
+      markUserActivity();   // don't fall asleep in the middle of its turn
+      if (pigPalaWantsRoll()) pigRoll();
+      else pigBank();
+    }
+  } else if (btns.shortClick) {
+    pigRoll();
+  } else if (btns.doubleClick) {
+    pigBank();
+  }
+}
+
+// ============================================================================
+//  Reading planet (artwork and idea: github.com/philippheldt/feedbackplanet)
+//  Every book gets its own planet. It is built up with the reading progress:
+//  buildings in five stages, trees, bushes and things in the sky. Longer books
+//  have more building sites.
+//  - short = turn, double = statistics, long = use as lock screen (on/off)
+// ============================================================================
+
+// Called while the book is still open; statsFlush() has saved its statistics.
+static void savePlanet() {
+  uint32_t size = g_reader.file ? (uint32_t)g_reader.file.size() : 0;
+  if (size == 0) return;
+
+  String maxKey = g_reader.currentBookKey + "_m";
+  uint32_t furthest = prefs.getUInt(maxKey.c_str(), 0);
+  uint32_t now = max(g_stats.furthest, g_stats.pageOffset);
+  if (now > furthest) {
+    furthest = now;
+    prefs.putUInt(maxKey.c_str(), furthest);
+  }
+  if (furthest > size) furthest = size;
+
+  BookStats book = loadBookStats(g_reader.currentBookKey);
+  String title = bookDisplayName(g_reader.currentBookPath);
+  PlanetData planet;
+  planet.seed = fnv1a32(title.c_str());
+  planet.seconds = book.seconds;
+  planet.finished = book.finished ? 1 : 0;
+  planet.permille = book.finished ? 1000 : (uint16_t)((uint64_t)furthest * 1000 / size);
+  planet.sites = constrain((int)(size / PLANET_BYTES_PER_SITE) + 2, PLANET_MIN_SITES, PLANET_MAX_SITES);
+  if (!book.finished && book.seconds >= STATS_MIN_ESTIMATE_S && book.bytes > 0) {
+    planet.secondsLeft = max((uint32_t)1, (uint32_t)((uint64_t)(size - furthest) * book.seconds / book.bytes));
+  }
+  prefs.putBytes("planet", &planet, sizeof(planet));
+  if (prefs.getString("planet_t", "") != title) prefs.putString("planet_t", title);
+}
+
+static PlanetData loadPlanet() {
+  PlanetData planet;
+  if (!prefs.isKey("planet")) return planet;
+  if (prefs.getBytes("planet", &planet, sizeof(planet)) != sizeof(planet) ||
+      planet.sites > PLANET_MAX_SITES || planet.permille > 1000) return PlanetData();
+  return planet;
+}
+
+static uint32_t planetHash(uint32_t seed, uint32_t n) {
+  uint32_t h = seed ^ (n * 2654435761UL);
+  h ^= h >> 15;
+  h *= 2246822519UL;
+  h ^= h >> 13;
+  return h;
+}
+
+// Which building stands on which site: a shuffle that depends on the book.
+static int planetBuilding(uint32_t seed, int site) {
+  uint8_t order[PLANET_BUILDINGS];
+  for (int i = 0; i < PLANET_BUILDINGS; i++) order[i] = i;
+  for (int i = PLANET_BUILDINGS - 1; i > 0; i--) {
+    int k = planetHash(seed, i) % (i + 1);
+    uint8_t t = order[i];
+    order[i] = order[k];
+    order[k] = t;
+  }
+  return order[site];
+}
+
+// Unit u of a site: building stages alternate with greenery.
+static PlanetUnit planetUnitType(int u) {
+  static const PlanetUnit types[PLANET_UNITS_PER_SITE] = {UNIT_STAGE, UNIT_BUSH, UNIT_STAGE, UNIT_TREE_LEFT, UNIT_STAGE,
+                                                          UNIT_TREE_RIGHT, UNIT_STAGE, UNIT_TREE_BETWEEN, UNIT_STAGE};
+  return types[u];
+}
+
+// The sites are built in a wave: a new one starts while others still grow.
+static PlanetBuild planetBuild(const PlanetData& planet) {
+  PlanetBuild build;
+  build.total = planet.sites * PLANET_UNITS_PER_SITE;
+  int target = (int)((uint32_t)build.total * planet.permille / 1000);
+  if (planet.permille > 0 && target == 0) target = 1;   // something to see right away
+  for (; build.done < target; build.done++) {
+    int best = -1, bestKey = 0;
+    for (int i = 0; i < planet.sites; i++) {
+      if (build.units[i] >= PLANET_UNITS_PER_SITE) continue;
+      int key = build.units[i] * 2 + i * 8;
+      if (best < 0 || key < bestKey) { best = i; bestKey = key; }
+    }
+    build.units[best]++;
+    build.lastSite = best;
+  }
+  return build;
+}
+
+// The site to look at: the newest one, or a neighbour if there is more to see.
+static int planetBestView(const PlanetData& planet, const PlanetBuild& build) {
+  if (planet.sites == 0) return 0;
+  int best = build.lastSite, bestScore = -1;
+  static const int offsets[] = {0, -1, 1};
+  for (int offset : offsets) {
+    int site = (build.lastSite + offset + planet.sites) % planet.sites;
+    int score = 2 * build.units[site] + build.units[(site + 1) % planet.sites] +
+                build.units[(site + planet.sites - 1) % planet.sites];
+    if (score > bestScore) { best = site; bestScore = score; }
+  }
+  return best;
+}
+
+static int planetStage(int units) {
+  int stage = 0;
+  for (int u = 0; u < units; u++) if (planetUnitType(u) == UNIT_STAGE) stage++;
+  return stage;
+}
+
+static bool planetHas(int units, PlanetUnit type) {
+  for (int u = 0; u < units; u++) if (planetUnitType(u) == type) return true;
+  return false;
+}
+
+static void drawPlanetSprite(int index, int cx, int cy) {
+  PlanetSprite sp;
+  memcpy_P(&sp, &planetSprites[index], sizeof(sp));
+  const uint8_t* ink = planetSpriteData + sp.offset;
+  const int stride = (sp.w + 7) / 8;
+  const uint8_t* mask = ink + stride * sp.h;
+  for (int y = 0; y < sp.h; y++) {
+    for (int x = 0; x < sp.w; x++) {
+      int at = y * stride + x / 8;
+      uint8_t bit = 0x80 >> (x % 8);
+      if (pgm_read_byte(mask + at) & bit) {
+        gfx.drawPixel(cx + sp.dx + x, cy + sp.dy + y, (pgm_read_byte(ink + at) & bit) ? 1 : 0);
+      }
+    }
+  }
+}
+
+static void drawPlanetTree(const PlanetData& planet, int site, int which, int angle, int cx, int cy) {
+  int tree = planetHash(planet.seed, 100 + site * 3 + which) % PLANET_TREES;
+  for (int i = 0; i < PLANET_TREE_ANGLE_COUNT; i++) {
+    if (PLANET_TREE_ANGLES[i] == angle) {
+      drawPlanetSprite(PLANET_TREES_AT + tree * PLANET_TREE_ANGLE_COUNT + i, cx, cy);
+      return;
+    }
+  }
+}
+
+static void drawPlanetSky(const PlanetData& planet) {
+  // One new thing for every fifth of the book.
+  static const int16_t skyPos[5][3] = {{28, 22, 150}, {196, 30, 300}, {66, 17, 500}, {226, 16, 700}, {172, 12, 850}};
+  static const uint8_t skySprite[5] = {0, 1, 2, 3, 4};
+  if (planet.permille >= 400) {
+    static const uint8_t stars[][2] = {{8, 8}, {45, 38}, {92, 28}, {104, 6}, {150, 24}, {160, 42}, {204, 8}, {240, 40}, {14, 48}, {83, 4}};
+    int n = min(10, (planet.permille - 400) / 50);
+    for (int i = 0; i < n; i++) {
+      gfx.drawPixel(stars[i][0], stars[i][1], 1);
+      if (i % 2 == 0) {
+        gfx.drawFastHLine(stars[i][0] - 1, stars[i][1], 3, 1);
+        gfx.drawFastVLine(stars[i][0], stars[i][1] - 1, 3, 1);
+      }
+    }
+  }
+  for (int i = 0; i < 5; i++) {
+    if (planet.permille >= skyPos[i][2]) drawPlanetSprite(PLANET_SKY_AT + skySprite[i], skyPos[i][0], skyPos[i][1]);
+  }
+}
+
+static void drawPlanetScene(const PlanetData& planet, const PlanetBuild& build, int site) {
+  const int cx = SCREEN_W / 2;
+  const int cy = PLANET_TOP + PLANET_RADIUS;
+  drawPlanetSky(planet);
+
+  if (planet.sites > 0) {
+    int at[3];
+    for (int k = 0; k < 3; k++) at[k] = (site + k - 1 + planet.sites) % planet.sites;
+    int before = (site - 2 + planet.sites) % planet.sites;
+
+    // Back to front: trees, buildings, trees between the sites, bushes
+    for (int k = 0; k < 3; k++) {
+      int angle = (k - 1) * PLANET_STEP;
+      if (planetHas(build.units[at[k]], UNIT_TREE_LEFT)) drawPlanetTree(planet, at[k], 0, angle - 9, cx, cy);
+      if (planetHas(build.units[at[k]], UNIT_TREE_RIGHT)) drawPlanetTree(planet, at[k], 1, angle + 9, cx, cy);
+    }
+    for (int k = 0; k < 3; k++) {
+      int stage = planetStage(build.units[at[k]]);
+      if (stage > 0) drawPlanetSprite(planetBuilding(planet.seed, at[k]) * 15 + (stage - 1) * 3 + k, cx, cy);
+    }
+    if (planetHas(build.units[before], UNIT_TREE_BETWEEN)) drawPlanetTree(planet, before, 2, -39, cx, cy);
+    for (int k = 0; k < 3; k++) {
+      if (planetHas(build.units[at[k]], UNIT_TREE_BETWEEN)) {
+        drawPlanetTree(planet, at[k], 2, (k - 1) * PLANET_STEP + 13, cx, cy);
+      }
+    }
+  }
+
+  gfx.fillCircle(cx, cy, PLANET_RADIUS, 1);
+  gfx.fillCircle(cx, cy, PLANET_RADIUS - 3, 0);
+
+  // Bushes grow in front of the horizon
+  if (planet.sites > 0) {
+    for (int k = 0; k < 3; k++) {
+      int i = (site + k - 1 + planet.sites) % planet.sites;
+      if (planetHas(build.units[i], UNIT_BUSH)) {
+        drawPlanetSprite(PLANET_BUSHES_AT + planetHash(planet.seed, 200 + i) % PLANET_BUSHES * 3 + k, cx, cy);
+      }
+    }
+  }
+}
+
+// Text on the planet, shortened to fit.
+static void drawPlanetText(const uint8_t* font, const String& textIn, int baseline, int maxW) {
+  u8g2.setFont(font);
+  String text = textIn;
+  while (text.length() > 0 && u8g2.getUTF8Width(text.c_str()) > maxW) text.remove(text.length() - 1);
+  text = text.substring(0, utf8CompletePrefixLen(text));
+  int w = u8g2.getUTF8Width(text.c_str());
+  gfx.fillRect((SCREEN_W - w) / 2 - 2, baseline - u8g2.getFontAscent(), w + 4, u8g2.getFontAscent() + 1, 0);
+  u8g2.setCursor((SCREEN_W - w) / 2, baseline);
+  u8g2.print(text.c_str());
+}
+
+static String planetSiteLabel(const PlanetData& planet, const PlanetBuild& build, int site) {
+  int stage = planetStage(build.units[site]);
+  if (stage == 0) return "Hier ist noch Platz";
+  String name = PLANET_BUILDING_NAMES[planetBuilding(planet.seed, site)];
+  return stage >= 5 ? name + ", fertig" : name + ", Stufe " + String(stage) + " von 5";
+}
+
+static void drawPlanetView(bool lockScreen) {
+  PlanetData planet = loadPlanet();
+  PlanetBuild build = planetBuild(planet);
+  int site = lockScreen ? planetBestView(planet, build) : g_planetSite;
+  if (planet.sites > 0) site %= planet.sites;
+  drawPlanetScene(planet, build, site);
+
+  String title = planet.sites > 0 ? prefs.getString("planet_t", "") : String("Noch unbewohnt");
+  drawPlanetText(u8g2_font_helvB08_te, title, 98, 190);
+
+  if (lockScreen) {
+    updateBatteryCached(false);
+    int pct = planet.permille / 10;
+    String line = planet.sites > 0 ? String(pct) + "% gelesen" : String("PALA");
+    if (g_battery.valid) {
+      line += g_battery.pctShown < 10 ? String("   Bitte laden! ") : String("   Akku ");
+      line += String(g_battery.pctShown) + "%";
+    }
+    drawPlanetText(u8g2_font_helvR08_te, line, 113, 210);
+    return;
+  }
+
+  String line;
+  if (planet.sites == 0) line = "Lies ein Buch, dann wächst hier etwas.";
+  else if (g_planetNews.length() > 0) line = g_planetNews;
+  else if (g_planetTurned) line = planetSiteLabel(planet, build, site);
+  else if (planet.finished) line = "Fertig gebaut in " + statsDuration(planet.seconds) + "!";
+  else {
+    line = String(planet.permille / 10) + "% gelesen";
+    if (planet.secondsLeft > 0) line += ", noch ca. " + statsDuration(planet.secondsLeft);
+  }
+  drawPlanetText(u8g2_font_helvR08_te, line, 110, 220);
+
+  drawPlanetText(u8g2_font_5x7_tf, "1x: drehen   2x: Zahlen   halten: Lockscreen", SCREEN_H - 2, 240);
+}
+
+static void drawPlanet() {
+  prepareMenuFrame();
+  drawPlanetView(false);
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+static void enterPlanet() {
+  mode = MODE_PLANET;
+  PlanetData planet = loadPlanet();
+  PlanetBuild build = planetBuild(planet);
+  g_planetSite = planetBestView(planet, build);
+  g_planetTurned = false;
+  g_planetNews = "";
+
+  // Show what was built since the last visit.
+  uint32_t seenSeed = prefs.getUInt("planet_id", 0);
+  int seen = prefs.getInt("planet_n", 0);
+  if (planet.sites > 0 && (planet.seed != seenSeed || build.done > seen)) {
+    int fresh = planet.seed != seenSeed ? build.done : build.done - seen;
+    int units = build.units[build.lastSite];
+    if (planet.finished) {
+      g_planetNews = "Geschafft! Dein Planet ist fertig.";
+    } else if (planet.seed != seenSeed) {
+      g_planetNews = "Ein neuer Planet entsteht!";
+    } else if (units > 0) {
+      PlanetUnit type = planetUnitType(units - 1);
+      g_planetNews = type == UNIT_STAGE ? "Neu: " + planetSiteLabel(planet, build, build.lastSite)
+                   : String(type == UNIT_BUSH ? "Neu: ein Busch" : "Neu: ein Baum");
+      if (fresh > 1) g_planetNews += " (+" + String(fresh - 1) + ")";
+    }
+    prefs.putUInt("planet_id", planet.seed);
+    prefs.putInt("planet_n", build.done);
+  }
+  drawPlanet();
+}
+
+static void handleModePlanet() {
+  if (btns.shortClick) {
+    PlanetData planet = loadPlanet();
+    if (planet.sites == 0) return;
+    g_planetNews = "";
+    g_planetTurned = true;
+    g_planetSite = (g_planetSite + 1) % planet.sites;
+    drawPlanet();
+  } else if (btns.doubleClick) {
+    g_planetNews = "";
+    mode = MODE_STATS;
+    drawStats();
+  } else if (btns.longClick) {
+    bool on = prefs.getInt("cfg_planet", 0) != 1;
+    prefs.putInt("cfg_planet", on ? 1 : 0);
+    g_planetNews = on ? "Lockscreen ist an" : "Lockscreen ist aus";
+    drawPlanet();
   }
 }
 
@@ -6077,8 +6762,11 @@ void loop() {
       enterAppsList(LIB_ENTRY_TIMER);
     } else if (mode == MODE_DICE) {
       enterAppsList(LIB_ENTRY_DICE);
-    } else if (mode == MODE_STATS) {
-      enterAppsList(LIB_ENTRY_STATS);
+    } else if (mode == MODE_PLANET || mode == MODE_STATS) {
+      enterAppsList(LIB_ENTRY_PLANET);
+    } else if (mode == MODE_PIG) {
+      savePig();
+      enterAppsList(LIB_ENTRY_PIG);
     } else {
       enterLibraryRoot(true);
     }
@@ -6100,6 +6788,8 @@ void loop() {
     case MODE_TIMER:          handleModeTimer(); break;
     case MODE_DICE:           handleModeDice(); break;
     case MODE_STATS:          handleModeStats(); break;
+    case MODE_PIG:            handleModePig(); break;
+    case MODE_PLANET:         handleModePlanet(); break;
   }
 
   // Animate a too-long selected library title as a scrolling marquee.

@@ -99,7 +99,8 @@ Hat ein Buch keine erkannten Überschriften, zeigt die Kapitelansicht „No chap
 | Bücherliste | nächster Eintrag | Buch öffnen | Buch löschen (mit Rückfrage) | → Startseite |
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
 | Apps | nächster Eintrag | App öffnen | – | → Startseite |
-| Statistik | zurück | zurück | zurück | → Apps |
+| Leseplanet | drehen | Zahlen | Lockscreen an/aus | → Apps |
+| Pig: im Spiel | würfeln | Topf sichern | neues Spiel (mit Rückfrage) | Spiel bleibt erhalten → Apps |
 | Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Apps |
 | Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Apps |
 | Würfel | würfeln | würfeln | Anzahl Würfel (1–6) | → Apps |
@@ -107,9 +108,14 @@ Hat ein Buch keine erkannten Überschriften, zeigt die Kapitelansicht „No chap
 
 Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig gelesene Buch gelöscht werden soll („Behalten“ ist vorausgewählt). Ohne Eingabe bricht der Dialog nach 30 s ab. Löschanfragen vom PC (`pala_upload.py del`, Sync) werden ohne Rückfrage sofort ausgeführt.
 
-### Lesestatistik
+### Leseplanet
 
-Startseite → **Apps** → **Statistik** zeigt das zuletzt geöffnete Buch (Fortschritt, Lesezeit, geschätzte Restzeit) und die Gesamtwerte (Seiten, Zeit, Tempo, beendete Bücher). Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit. Wird ein Buch gelöscht, verschwinden seine Werte, die Gesamtwerte bleiben; nur ein Factory Reset löscht sie.
+Startseite → **Apps** → **Leseplanet**. Motive und Idee stammen aus [feedbackplanet](https://github.com/philippheldt/feedbackplanet). Jedes Buch bekommt einen eigenen Planeten, der beim Lesen wächst: Gebäude in fünf Stufen, Bäume, Büsche sowie Wolken, Flugzeug, Mond und Satellit am Himmel. Welche Gebäude entstehen, hängt vom Buch ab; längere Bücher haben mehr Bauplätze (4–8). Ist das Buch zu Ende, ist der Planet fertig. Gezeigt wird der Planet des zuletzt geöffneten Buchs, auch wenn es danach gelöscht wurde.
+
+- **Kurzer Klick** dreht den Planeten, **Doppelklick** zeigt die Zahlen (Fortschritt, Lesezeit, geschätzte Restzeit, Gesamtwerte), **Halten** schaltet den Lockscreen an oder aus.
+- Als Lockscreen zeigt er Planet, Titel, Fortschritt und Akku und hat Vorrang vor `/sleep.bin`.
+- Lesezeit: Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit. Beim Löschen eines Buchs bleiben die Gesamtwerte erhalten; nur ein Factory Reset löscht sie.
+- Die Motive in `include/pala_planet_assets.h` erzeugt `tools/planet_assets.py <Pfad zu feedbackplanet>`.
 
 ### Timer
 
@@ -123,6 +129,10 @@ Der Deep Sleep ist nur bei laufendem Timer abgeschaltet. Bei Pause, Stopp oder n
 ### Würfel
 
 Startseite → **Apps** → **Würfel** würfelt sofort. Bei mehreren Würfeln wird auch die Summe angezeigt; die Anzahl bleibt gespeichert. Der Wurfzähler zeigt, dass neu gewürfelt wurde, auch wenn die Augen gleich bleiben.
+
+### Pig
+
+Startseite → **Apps** → **Pig**. Würfelspiel für 2–4 Personen zum Herumreichen oder allein gegen den Pala. Man würfelt, so oft man will, sammelt Punkte im Topf und sichert sie dann. Eine 1 leert den Topf und beendet den Zug; wer zuerst 100 hat, gewinnt. Oben steht immer, wer dran ist – einfach weitergeben. Ein laufendes Spiel bleibt beim Verlassen der App und im Deep Sleep erhalten.
 
 ## Bauen & Flashen
 
