@@ -50,9 +50,6 @@ static const uint32_t TOAST_MS = 650;
 static const uint32_t UPLOAD_AUTO_EXIT_MS = 15UL * 60UL * 1000UL;
 static const uint32_t BAT_CACHE_MS = 120000;
 
-static const int TIMER_MAX_MIN = 120;
-static const uint32_t TIMER_LED_MS = 20000;
-static const int DICE_MAX = 6;
 static const uint32_t STATS_MIN_PAGE_MS = 3000;     // faster = skimming, not counted
 static const uint32_t STATS_MAX_PAGE_MS = 300000;   // longer = put aside, capped
 static const uint32_t STATS_FLUSH_PAGES = 5;
@@ -118,8 +115,6 @@ enum Mode {
   MODE_BM_LIST,
   MODE_BM_PREVIEW,
   MODE_CHAPTERS,
-  MODE_TIMER,
-  MODE_DICE,
   MODE_STATS,
   MODE_PIG,
   MODE_PLANET,
@@ -139,8 +134,6 @@ enum LibraryEntryType {
   LIB_ENTRY_LIST,
   LIB_ENTRY_APPS,
   LIB_ENTRY_PLANET,
-  LIB_ENTRY_TIMER,
-  LIB_ENTRY_DICE,
   LIB_ENTRY_PIG,
   LIB_ENTRY_SETTINGS,
   LIB_ENTRY_ABOUT,
@@ -240,29 +233,6 @@ struct ListState {
 
 struct SettingsUiState {
   int selectedIndex = 0;
-};
-
-enum TimerPhase {
-  TIMER_SET,
-  TIMER_RUNNING,
-  TIMER_PAUSED,
-  TIMER_DONE
-};
-
-struct TimerState {
-  TimerPhase phase = TIMER_SET;
-  int setMinutes = 10;
-  uint32_t totalMs = 0;
-  uint32_t endMs = 0;         // valid while running
-  uint32_t remainingMs = 0;   // valid while paused
-  uint32_t shownStep = 0;     // display step of the last drawn frame
-  uint32_t doneMs = 0;
-};
-
-struct DiceState {
-  int count = 1;
-  uint8_t values[DICE_MAX] = {1};
-  uint32_t rolls = 0;
 };
 
 // Per-book reading statistics, packed into a single NVS value.
@@ -501,8 +471,6 @@ ChapterState g_chapters;
 ToastState g_toast;
 ListState g_list;
 SettingsUiState g_settingsUi;
-TimerState g_timer;
-DiceState g_dice;
 StatsState g_stats;
 PigGame g_pig;
 int g_pigOption = 1;          // 0 = against the device, 1..3 = 2..4 players
@@ -550,15 +518,11 @@ public:
 
   void drawPixel(int16_t x, int16_t y, uint16_t color) override {
     if (x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H) return;
-    if (x < invertLeftOf) color = !color;
     uint16_t c = color ? BLACK : WHITE;
     int16_t xx = (SCREEN_W - 1) - x;
     int16_t yy = (SCREEN_H - 1) - y;
     disp.drawPixel(xx, yy, c);
   }
-
-  // Pixels left of this column are drawn inverted (timer: white on black).
-  int16_t invertLeftOf = 0;
 
 private:
   EInkDisplay_WirelessPaperV1_2& disp;
@@ -616,11 +580,7 @@ static void drawLibrary();
 static void drawAbout();
 static void drawListScreen();
 static void drawSettings();
-static void enterTimer();
-static void leaveTimer();
-static void drawTimer(bool fullRefresh = false);
 static void enterAppsList(LibraryEntryType app);
-static void handleModeTimer();
 static void statsPageShown(uint32_t offset);
 static void statsPageRead(uint32_t endOffset);
 static void statsFlush();
@@ -639,7 +599,6 @@ static void handleModeBuild();
 static void buildLater();
 static void drawPlanet();
 static void handleModeStats();
-static void enterDice();
 static void enterPig();
 static void savePig();
 static void handleModePig();
@@ -647,7 +606,6 @@ static void enterPlanet();
 static void drawPlanetLockScreen();
 static void buildNext();
 static void handleModePlanet();
-static void handleModeDice();
 static void handleModeSettings();
 static void drawBookmarksBookSelect();
 static void drawBookmarksList();
@@ -770,8 +728,6 @@ static void loadSettings() {
   g_settings.sleepSecs = (uint32_t)prefs.getInt("cfg_sleep", 120);
   if (g_settings.sleepSecs < 10) g_settings.sleepSecs = 10;
   if (g_settings.sleepSecs > 3600) g_settings.sleepSecs = 3600;
-  g_timer.setMinutes = constrain((int)prefs.getInt("cfg_timer", 10), 1, TIMER_MAX_MIN);
-  g_dice.count = constrain((int)prefs.getInt("cfg_dice", 1), 1, DICE_MAX);
 
   g_settings.lineGap = prefs.getInt("cfg_lgap", 0);
   if (g_settings.lineGap < 0) g_settings.lineGap = 0;
@@ -1585,8 +1541,6 @@ static String libraryEntryLabel(int idx) {
     case LIB_ENTRY_LIST:      return "List";
     case LIB_ENTRY_APPS:      return "Apps";
     case LIB_ENTRY_PLANET:    return "Leseplanet";
-    case LIB_ENTRY_TIMER:     return "Timer";
-    case LIB_ENTRY_DICE:      return "W\xC3\xBCrfel";
     case LIB_ENTRY_PIG:       return "Pig";
     case LIB_ENTRY_SETTINGS:  return "Settings";
     case LIB_ENTRY_ABOUT:     return "Device";
@@ -1606,7 +1560,7 @@ static void buildLibraryEntries() {
       g_library.entryCount++;
     }
   } else if (g_library.appsMode) {
-    static const LibraryEntryType apps[] = {LIB_ENTRY_PLANET, LIB_ENTRY_TIMER, LIB_ENTRY_DICE, LIB_ENTRY_PIG};
+    static const LibraryEntryType apps[] = {LIB_ENTRY_PLANET, LIB_ENTRY_PIG};
     for (LibraryEntryType app : apps) {
       g_library.entryTypes[g_library.entryCount] = app;
       g_library.entryRefs[g_library.entryCount] = -1;
@@ -3209,8 +3163,6 @@ static void drawLibrary() {
                      g_library.entryTypes[idx] == LIB_ENTRY_LIST ||
                      g_library.entryTypes[idx] == LIB_ENTRY_APPS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_PLANET ||
-                     g_library.entryTypes[idx] == LIB_ENTRY_TIMER ||
-                     g_library.entryTypes[idx] == LIB_ENTRY_DICE ||
                      g_library.entryTypes[idx] == LIB_ENTRY_PIG ||
                      g_library.entryTypes[idx] == LIB_ENTRY_SETTINGS ||
                      g_library.entryTypes[idx] == LIB_ENTRY_ABOUT ||
@@ -4721,7 +4673,6 @@ static void restoreScreenAfterUpload() {
   if (g_serUp.screenShown) {
     g_serUp.screenShown = false;
     if (mode == MODE_READER) renderCurrentPage();
-    else if (mode == MODE_TIMER) drawTimer(true);
     else if (mode == MODE_BUILD) drawBuild();
     else drawLibrary();
   }
@@ -5209,7 +5160,7 @@ static void pollSerialUpload() {
         Serial.flush();
         markUserActivity();
 
-        if (mode != MODE_TIMER) mode = MODE_LIBRARY;   // a timer keeps running
+        mode = MODE_LIBRARY;
         g_serUp.uploadDoneMs = millis();
         drawUploadDone(g_serUp.finalName);
       } else {
@@ -5337,15 +5288,6 @@ static void goToSleep() {
   syncWakeState(wasReading);
   savePig();
   if (mode == MODE_PIG && g_pig.phase == PIG_PLAY) prefs.putInt("wake_mode", 3);
-  if (mode == MODE_TIMER) {
-    digitalWrite(LED_BUILTIN, LOW);
-    if (g_timer.phase == TIMER_PAUSED) {
-      // Deep sleep loses RAM: keep the paused timer for the next wake-up.
-      prefs.putUInt("timer_rem", g_timer.remainingMs);
-      prefs.putUInt("timer_total", g_timer.totalMs);
-      prefs.putInt("wake_mode", 2);
-    }
-  }
   safeCloseCurrentBook();
   drawSleepScreen();
   enterDeepSleep();
@@ -5439,20 +5381,6 @@ void setup() {
   markUserActivity();
 
   bool restored = false;
-  if (prefs.getInt("wake_mode", 0) == 2) {
-    uint32_t rem = prefs.getUInt("timer_rem", 0);
-    uint32_t total = prefs.getUInt("timer_total", 0);
-    prefs.putInt("wake_mode", 0);
-    if (rem > 0 && rem <= total && total <= TIMER_MAX_MIN * 60000UL) {
-      g_timer.phase = TIMER_PAUSED;
-      g_timer.remainingMs = rem;
-      g_timer.totalMs = total;
-      mode = MODE_TIMER;
-      drawTimer(true);
-      resetInputFrontend();
-      restored = true;
-    }
-  }
   if (prefs.getInt("wake_mode", 0) == 3) {
     prefs.putInt("wake_mode", 0);
     enterPig();
@@ -5754,16 +5682,6 @@ static void handleModeLibrary() {
     return;
   }
 
-  if (entryType == LIB_ENTRY_TIMER) {
-    enterTimer();
-    return;
-  }
-
-  if (entryType == LIB_ENTRY_DICE) {
-    enterDice();
-    return;
-  }
-
   if (entryType == LIB_ENTRY_PIG) {
     enterPig();
     return;
@@ -5780,182 +5698,14 @@ static void handleModeLibrary() {
 }
 
 // ============================================================================
-//  Timer
-//  - set:     short = next preset, long = +1 min, double = start
-//  - running: short/double = pause,  long = stop
-//  - paused:  short/double = resume, long = stop
-//  - done:    any click = back to set
-//  - triple click ends the timer and returns to the Apps list (see loop())
+//  Apps: shared helpers
 // ============================================================================
-static uint32_t timerRemainingMs() {
-  if (g_timer.phase == TIMER_PAUSED) return g_timer.remainingMs;
-  if (g_timer.phase != TIMER_RUNNING) return 0;
-  int32_t left = (int32_t)(g_timer.endMs - millis());
-  return left > 0 ? (uint32_t)left : 0;
-}
-
-// The e-paper is only refreshed when this value changes: every 30 s, below
-// 10 min every 10 s, in the last minute every 5 s, in the last 10 s every second.
-static uint32_t timerDisplayStep(uint32_t remMs) {
-  uint32_t secs = (remMs + 999) / 1000;
-  uint32_t step = secs > 600 ? 30 : secs > 60 ? 10 : secs > 10 ? 5 : 1;
-  return ((secs + step - 1) / step) * step;
-}
-
 static void drawCenteredText(const uint8_t* font, const char* text, int baseline) {
   u8g2.setFont(font);
   u8g2.setCursor((SCREEN_W - u8g2.getUTF8Width(text)) / 2, baseline);
   u8g2.print(text);
 }
 
-static void drawTimer(bool fullRefresh) {
-  uint32_t rem = timerRemainingMs();
-  g_timer.shownStep = timerDisplayStep(rem);
-
-  // Clean up ghosting now and then, but never during the final countdown.
-  bool finalCountdown = (g_timer.phase == TIMER_RUNNING && rem <= 60000UL);
-  if (menuDrawsSinceFull >= MENU_FULL_REFRESH_EVERY && !finalCountdown) fullRefresh = true;
-  if (fullRefresh) {
-    display.fastmodeOff();
-    menuDrawsSinceFull = 0;
-  } else {
-    display.fastmodeOn();
-    menuDrawsSinceFull++;
-  }
-  beginPageCanvas();
-
-  char timeText[12];
-  const char* status = nullptr;
-  const char* legend = "";
-  int fillW = 0;
-
-  if (g_timer.phase == TIMER_SET) {
-    drawSectionHeader("Timer", true);
-    snprintf(timeText, sizeof(timeText), "%d:00", g_timer.setMinutes);
-    legend = "1x: \xC3\xA4ndern   2x: Start   halten: +1 min";
-  } else {
-    uint32_t secs = (rem + 999) / 1000;
-    snprintf(timeText, sizeof(timeText), "%u:%02u", (unsigned)(secs / 60), (unsigned)(secs % 60));
-    fillW = SCREEN_W;
-    if (g_timer.totalMs > 0) {
-      fillW = (int)((uint64_t)(g_timer.totalMs - rem) * SCREEN_W / g_timer.totalMs);
-    }
-    if (g_timer.phase == TIMER_RUNNING) {
-      legend = "1x: Pause   halten: Stopp";
-    } else if (g_timer.phase == TIMER_PAUSED) {
-      status = "Pause";
-      legend = "1x: weiter   halten: Stopp";
-    } else {
-      status = "Zeit abgelaufen!";
-      legend = "1x: neuer Timer   3x: Apps";
-    }
-  }
-
-  // Elapsed share is black; text on top of it flips to white.
-  if (fillW > 0) gfx.fillRect(0, 0, fillW, SCREEN_H, 1);
-  gfx.invertLeftOf = fillW;
-  if (status) drawCenteredText(BOLD_FONT, status, 14);
-  drawCenteredText(u8g2_font_logisoso58_tf, timeText, 90);
-  drawCenteredLegend(legend, SCREEN_H - 4);
-  gfx.invertLeftOf = 0;
-
-  u8g2.setFont(MAIN_FONT);
-  display.update();
-}
-
-static void enterTimer() {
-  mode = MODE_TIMER;
-  g_timer.phase = TIMER_SET;
-  pinMode(LED_BUILTIN, OUTPUT);
-  digitalWrite(LED_BUILTIN, LOW);
-  drawTimer();
-}
-
-static void leaveTimer() {
-  digitalWrite(LED_BUILTIN, LOW);
-  if (g_timer.phase != TIMER_SET) menuDrawsSinceFull = MENU_FULL_REFRESH_EVERY;
-  g_timer.phase = TIMER_SET;
-}
-
-static void stopTimer() {
-  leaveTimer();
-  drawTimer(true);
-}
-
-static void runTimer(uint32_t ms) {
-  g_timer.endMs = millis() + ms;
-  g_timer.phase = TIMER_RUNNING;
-  drawTimer();
-}
-
-static void handleModeTimer() {
-  static const uint8_t presets[] = {1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120};
-  bool toggle = btns.shortClick || btns.doubleClick;
-
-  switch (g_timer.phase) {
-    case TIMER_SET:
-      if (btns.shortClick) {
-        int next = presets[0];
-        for (uint8_t p : presets) {
-          if (p > g_timer.setMinutes) { next = p; break; }
-        }
-        g_timer.setMinutes = next;
-        drawTimer();
-      } else if (btns.longClick) {
-        g_timer.setMinutes = g_timer.setMinutes >= TIMER_MAX_MIN ? 1 : g_timer.setMinutes + 1;
-        drawTimer();
-      } else if (btns.doubleClick) {
-        prefs.putInt("cfg_timer", g_timer.setMinutes);
-        g_timer.totalMs = (uint32_t)g_timer.setMinutes * 60000UL;
-        runTimer(g_timer.totalMs);
-      }
-      break;
-
-    case TIMER_RUNNING: {
-      uint32_t rem = timerRemainingMs();
-      if (rem == 0) {
-        g_timer.phase = TIMER_DONE;
-        g_timer.doneMs = millis();
-        markUserActivity();   // restart the sleep countdown
-        pinMode(LED_BUILTIN, OUTPUT);
-        digitalWrite(LED_BUILTIN, HIGH);
-        drawTimer(true);
-      } else if (btns.longClick) {
-        stopTimer();
-      } else if (toggle) {
-        g_timer.remainingMs = rem;
-        g_timer.phase = TIMER_PAUSED;
-        drawTimer();
-      } else if (timerDisplayStep(rem) != g_timer.shownStep) {
-        drawTimer();
-      } else {
-        delay(10);   // idle instead of busy-looping while awake
-      }
-      break;
-    }
-
-    case TIMER_PAUSED:
-      if (btns.longClick) stopTimer();
-      else if (toggle) runTimer(g_timer.remainingMs);
-      break;
-
-    case TIMER_DONE: {
-      if (btns.anyClick()) {
-        stopTimer();
-        break;
-      }
-      // Silent alarm: blink the on-board LED for a while.
-      uint32_t t = millis() - g_timer.doneMs;
-      digitalWrite(LED_BUILTIN, (t < TIMER_LED_MS && (t / 250) % 2 == 0) ? HIGH : LOW);
-      break;
-    }
-  }
-}
-
-// ============================================================================
-//  Dice
-//  - short/double = roll, long = number of dice (1..6), triple = Apps list
-// ============================================================================
 static void drawDie(int x, int y, int size, int value) {
   gfx.fillRoundRect(x, y, size, size, size / 6, 1);
   gfx.fillRoundRect(x + 2, y + 2, size - 4, size - 4, size / 6 - 1, 0);
@@ -5970,62 +5720,9 @@ static void drawDie(int x, int y, int size, int value) {
   if (value == 6) { dot(-1, 0); dot(1, 0); }
 }
 
-static void drawDice() {
-  prepareMenuFrame();
-  int contentTop = drawSectionHeader("W\xC3\xBCrfel", true);
-
-  // The roll number shows that a new roll happened even if the values repeat.
-  int sum = 0;
-  for (int i = 0; i < g_dice.count; i++) sum += g_dice.values[i];
-  char info[40];
-  if (g_dice.count > 1) snprintf(info, sizeof(info), "Wurf %u: Summe %d", (unsigned)g_dice.rolls, sum);
-  else snprintf(info, sizeof(info), "Wurf %u", (unsigned)g_dice.rolls);
-  drawCenteredText(u8g2_font_helvB08_te, info, 12);
-
-  const int areaTop = contentTop - UI_HEADER_GAP - 9;   // just below the header line
-  const int areaH = 110 - areaTop;
-  const int perRow = g_dice.count <= 3 ? g_dice.count : (g_dice.count + 1) / 2;
-  const int rows = g_dice.count <= 3 ? 1 : 2;
-  const int size = rows == 2 ? (areaH - 5) / 2 : min(areaH, g_dice.count == 3 ? 72 : 82);
-  const int gap = rows == 2 ? 5 : 10;
-  int y = areaTop + (areaH - rows * size - (rows - 1) * gap) / 2;
-  for (int i = 0; i < g_dice.count; i += perRow) {
-    int n = min(perRow, g_dice.count - i);
-    int x = (SCREEN_W - n * size - (n - 1) * gap) / 2;
-    for (int k = 0; k < n; k++) drawDie(x + k * (size + gap), y, size, g_dice.values[i + k]);
-    y += size + gap;
-  }
-
-  drawCenteredLegend("1x: w\xC3\xBCrfeln   halten: Anzahl   3x: Apps", SCREEN_H - 3);
-  u8g2.setFont(MAIN_FONT);
-  display.update();
-}
-
 // With the radio off the hardware RNG has less entropy; mix in press timing.
 static uint32_t randomBelow(uint32_t n) {
   return (esp_random() ^ ((uint32_t)micros() * 2654435761UL)) % n;
-}
-
-static void rollDice() {
-  for (int i = 0; i < g_dice.count; i++) g_dice.values[i] = (uint8_t)(randomBelow(6) + 1);
-  g_dice.rolls++;
-  drawDice();
-}
-
-static void enterDice() {
-  mode = MODE_DICE;
-  g_dice.rolls = 0;
-  rollDice();
-}
-
-static void handleModeDice() {
-  if (btns.longClick) {
-    g_dice.count = g_dice.count % DICE_MAX + 1;
-    prefs.putInt("cfg_dice", g_dice.count);
-    rollDice();
-  } else if (btns.shortClick || btns.doubleClick) {
-    rollDice();
-  }
 }
 
 // ============================================================================
@@ -7944,8 +7641,7 @@ void loop() {
   if (g_serUp.uploadDoneMs != 0 &&
       (uint32_t)(millis() - g_serUp.uploadDoneMs) >= 1500UL) {
     g_serUp.uploadDoneMs = 0;
-    if (mode == MODE_TIMER) drawTimer(true);
-    else drawLibrary();
+    drawLibrary();
   }
 
   if (g_isrDropCount > BTN_QUEUE_RECOVER_THRESHOLD) {
@@ -7958,9 +7654,7 @@ void loop() {
 
   if (btns.anyClick()) markUserActivity();
 
-  // A running timer keeps the device awake; pausing/stopping re-enables sleep.
-  bool timerRunning = (mode == MODE_TIMER && g_timer.phase == TIMER_RUNNING);
-  if (ENABLE_DEEP_SLEEP && mode != MODE_UPLOAD && !timerRunning && !serialUploadActive()) {
+  if (ENABLE_DEEP_SLEEP && mode != MODE_UPLOAD && !serialUploadActive()) {
     if ((uint32_t)(millis() - lastUserActionMs) > sleepAfterMs()) {
       goToSleep();
       return;
@@ -7977,11 +7671,6 @@ void loop() {
     // App -> Apps list (current app preselected) -> Home
     if (mode == MODE_READER || mode == MODE_CHAPTERS) {
       enterBooksList(g_reader.currentBookPath);
-    } else if (mode == MODE_TIMER) {
-      leaveTimer();
-      enterAppsList(LIB_ENTRY_TIMER);
-    } else if (mode == MODE_DICE) {
-      enterAppsList(LIB_ENTRY_DICE);
     } else if (mode == MODE_BUILD) {
       buildLater();
     } else if (mode == MODE_PLANET || mode == MODE_STATS) {
@@ -8007,8 +7696,6 @@ void loop() {
     case MODE_LIBRARY:        handleModeLibrary(); break;
     case MODE_READER:         handleModeReader(); break;
     case MODE_CHAPTERS:       handleModeChapters(); break;
-    case MODE_TIMER:          handleModeTimer(); break;
-    case MODE_DICE:           handleModeDice(); break;
     case MODE_STATS:          handleModeStats(); break;
     case MODE_PIG:            handleModePig(); break;
     case MODE_PLANET:         handleModePlanet(); break;

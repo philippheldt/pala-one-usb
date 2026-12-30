@@ -104,9 +104,6 @@ Auf dem Display stehen Punkte für Klicks und ein Balken fürs Halten: ● = 1x,
 | Apps | nächster Eintrag | App öffnen | – | → Startseite |
 | Leseplanet | nächste Seite / drehen | näher ansehen / zurück | Lockscreen: Planet/Standard | → Apps |
 | Pig: im Spiel | würfeln | Topf sichern | neues Spiel (mit Rückfrage) | Spiel bleibt erhalten → Apps |
-| Timer: einstellen | nächste Vorgabe | Start | +1 Min. | → Apps |
-| Timer: läuft / pausiert | Pause / weiter | Pause / weiter | Stopp | Timer beenden → Apps |
-| Würfel | würfeln | würfeln | Anzahl Würfel (1–6) | → Apps |
 | Rückfrage-Dialog | Option wechseln | markierte Option wählen | abbrechen | abbrechen |
 
 Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig gelesene Buch gelöscht werden soll („Behalten“ ist vorausgewählt). Ohne Eingabe bricht der Dialog nach 30 s ab. Löschanfragen vom PC (`pala_upload.py del`, Sync) werden ohne Rückfrage sofort ausgeführt.
@@ -129,19 +126,6 @@ Startseite → **Apps** → **Leseplanet**. Motive und Idee stammen aus [feedbac
 - Der Himmel füllt sich mit allem, was du baust, mit einem Stern pro beendetem Buch der Welt. Bauplätze bleiben, auch wenn ein Buch gelöscht wird. Platz ist für 100 Bücher; nur ein Factory Reset löscht die Planeten.
 - Lesezeit: Eine Seite zählt, wenn nach mindestens 3 s weitergeblättert wird; pro Seite zählen höchstens 5 Min. Die Restzeit beruht auf deinem eigenen Tempo in diesem Buch und erscheint nach 3 Min. Lesezeit.
 - Die Motive in `include/pala_planet_assets.h` erzeugt `tools/planet_assets.py <Pfad zu feedbackplanet>`. Die 20 zusätzlichen Sehenswürdigkeiten zeichnet `tools/planet_landmarks.py`, 20 weitere Gebäude und die Fundstücke `tools/planet_fantasy.py` (für beides `planet_landmarks.py` starten). Gespeicherte Planeten merken sich Gebäude und Fundstücke nach Position, neue also nur anhängen; die Bilder in `tools/planet_landmarks/` passen auch in feedbackplanet selbst.
-
-### Timer
-
-Startseite → **Apps** → **Timer**. Dauer wählen (1–120 Min., die zuletzt benutzte ist vorausgewählt) und mit Doppelklick starten.
-Während der Timer läuft, wird die Restzeit angezeigt und der Bildschirm füllt sich von links nach rechts schwarz.
-Um das E-Paper zu schonen, aktualisiert die Anzeige in Schritten: alle 30 s, unter 10 Min. alle 10 s, in der letzten Minute alle 5 s, in den letzten 10 s jede Sekunde.
-Nach Ablauf ist der Bildschirm komplett schwarz und die LED auf der Platine blinkt 20 s lang (einen Summer gibt es nicht).
-
-Der Deep Sleep ist nur bei laufendem Timer abgeschaltet. Bei Pause, Stopp oder nach Ablauf gilt wieder der normale Sleep-Timeout; ein pausierter Timer übersteht den Deep Sleep und erscheint nach dem Aufwecken wieder. Verlassen per Triple-Klick beendet den Timer.
-
-### Würfel
-
-Startseite → **Apps** → **Würfel** würfelt sofort. Bei mehreren Würfeln wird auch die Summe angezeigt; die Anzahl bleibt gespeichert. Der Wurfzähler zeigt, dass neu gewürfelt wurde, auch wenn die Augen gleich bleiben.
 
 ### Pig
 
