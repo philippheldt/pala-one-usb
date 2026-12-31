@@ -1,0 +1,54 @@
+/* Look and layers follow feedbackplanet: every picture is a 500 x 500 px layer
+   turned around the centre of the planet. */
+:root { --spring: cubic-bezier(0.54, 0.32, 0.37, 1.19); --green: #76b093; --dark: #3a5c4c; }
+
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
+  font: 500 13px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--dark);
+  cursor: default; user-select: none; -webkit-user-select: none; }
+
+/* Drawn in the size of the pictures, shown small */
+#stage { position: absolute; left: 50%; top: 4px; width: 500px; height: 500px; margin-left: -250px;
+  transform: scale(.4); transform-origin: top; }
+#float, #world, #sky, #stars, .surface { position: absolute; inset: 0; }
+#float { animation: float 7s ease-in-out infinite; }
+#shadow { position: absolute; left: 165px; top: 486px; width: 170px; height: 16px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / .3), transparent); animation: shadow 7s ease-in-out infinite; }
+
+@keyframes float { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-7px); } }
+@keyframes shadow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.86); opacity: .65; } }
+
+.layer { position: absolute; left: 0; top: 0; width: 500px; height: 500px; pointer-events: none; }
+.appear { animation: appear .6s var(--spring) backwards; }
+@keyframes appear { from { scale: 0; } }
+
+/* Things in the sky: a window onto a part of a feedbackplanet sky picture */
+.thing { position: absolute; background-size: 500px 500px; animation: drift 9s ease-in-out infinite alternate; }
+/* Cuts off what else is in the picture */
+.cloud1, .cloud2, .moon { clip-path: circle(48%); }
+.plane { clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 100%); }
+@keyframes drift { from { transform: translate(-4px, 3px) rotate(-3deg); } to { transform: translate(5px, -4px) rotate(4deg); } }
+.star { position: absolute; width: 14px; height: 14px; background: #ffd15e; animation: twinkle 4s ease-in-out infinite;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+@keyframes twinkle { 50% { opacity: .45; scale: .8; } }
+
+#tip { position: absolute; left: 50%; top: 104px; max-width: 200px; padding: 5px 11px; font-size: 12px; border-radius: 30px; background: #fff;
+  box-shadow: 0 2px 10px rgb(0 0 0 / .18); transform: translate(-50%, -50%); opacity: 0; transition: opacity .2s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#tip b { color: var(--green); margin-left: 7px; }
+#tip.on { opacity: 1; }
+
+nav { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; justify-content: center; align-items: center; gap: 6px; }
+nav, #close { opacity: 0; transition: opacity .25s; }
+body.near nav, body.near #close { opacity: 1; }
+nav.single { visibility: hidden; }
+button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #ddebe4; color: var(--green);
+  font: 600 14px/18px -apple-system, BlinkMacSystemFont, sans-serif; }
+#dots { display: flex; gap: 5px; padding: 7px 8px; border-radius: 20px; background: #ddebe4; }
+#dots i { width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+#dots i.on { background: var(--green); }
+#close { position: absolute; right: 4px; top: 4px; }
+
+#hint { position: absolute; left: 0; right: 0; bottom: 6px; margin: 0; text-align: center; font-size: 11px; }
+#hint span { padding: 4px 10px; border-radius: 30px; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
+
+@media (prefers-reduced-motion: reduce) { #float, #shadow, .thing, .star { animation: none; } }

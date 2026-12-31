@@ -1,6 +1,6 @@
 # Pala Sync (Mac-App)
 
-Kleine Menüleisten-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchronisiert. Unter der Haube läuft dasselbe Python-Skript wie bisher (`tools/sync_books.py`). Es ist in die App eingebaut, du musst also kein Python installieren.
+Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchronisiert. Unter der Haube läuft dasselbe Python-Skript wie bisher (`tools/sync_books.py`). Es ist in die App eingebaut, du musst also kein Python installieren.
 
 ## Installation
 1. Bei GitHub unter **Actions → Mac App** den neuesten erfolgreichen Lauf öffnen und unten das Artefakt **Pala-Sync** laden. Das Artefakt ist eine ZIP-Datei, in der eine zweite ZIP liegt. Beide entpacken.
@@ -9,16 +9,27 @@ Kleine Menüleisten-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala O
    Alternativ im Terminal: `xattr -dr com.apple.quarantine "/Applications/Pala Sync.app"`
 
 ## Bedienung
-- Das Buch-Symbol in der Menüleiste zeigt den Status. Ein gefülltes Buch heißt: Pala ist verbunden.
+- **Das Fenster** zeigt alles auf einen Blick: oben Status und **Synchronisieren**, darunter die Bücher auf dem Pala mit Lesefortschritt, dann deine Zitate und ganz unten die Einstellungen. Ein Klick auf das Planeten-Symbol im Dock öffnet es. Ohne Pala siehst du den zuletzt abgeholten Stand.
+- **Regal**: Die Zahl auf einem Buch sind seine Zitate, ein Klick zeigt sie. Den Fortschritt aller Bücher kennt erst die aktuelle Pala-Firmware, vorher nur den der Bücher auf dem Leseplaneten.
+- **Zitate**: suchen, kopieren, mit Notizen versehen, bearbeiten (Doppelklick) und löschen. Sie liegen als Markdown im Ordner `Notes`. Der Sync hängt neue Zitate an und lässt deine Änderungen stehen.
+- Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
 - **Automatisch beim Anstecken**: Sobald der Pala per USB erkannt wird, startet der Sync.
-- **Jetzt synchronisieren** startet den Sync von Hand.
-- **Sync-Ordner wählen …**: Ist `~/pCloud Drive/books-articles` vorhanden, wird dieser Ordner automatisch genommen.
-- **Protokoll anzeigen**: Fortschritt und vollständige Ausgabe. Das Protokoll liegt zusätzlich unter `~/Library/Logs/PalaSync.log`.
+- **Synchronisieren** startet den Sync von Hand.
+- **Ordner** (unten rechts): Ist `~/pCloud Drive/books-articles` vorhanden, wird dieser Ordner automatisch genommen.
+- **Beschädigte Bücher**: Mit alter Firmware übertragene Bücher haben fehlende Leerzeichen („neueBotschaft“). Der Sync erkennt sie an der Länge und ersetzt den Text. Lesestand, Lesezeichen und Bauplatz bleiben. Dafür braucht der Pala die Firmware mit dem Befehl `PALA:REP`.
+- **Protokoll**: Fortschritt und vollständige Ausgabe. Das Protokoll liegt zusätzlich unter `~/Library/Logs/PalaSync.log`.
+
+## Leseplanet
+Beim Öffnen der App und solange der Pala angesteckt ist, schwebt dein Leseplanet klein oben rechts auf dem Schreibtisch, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet). Er zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Ohne Pala siehst du den zuletzt abgeholten Stand.
+- Maus auf ein Gebäude: Buchtitel und Lesefortschritt
+- Ziehen verschiebt den Planeten, × oder Esc schließt ihn. Bei mehreren Welten blättern die Pfeile unten.
+- **Leseplanet** öffnet ihn wieder, **Planet beim Anstecken** schaltet das automatische Öffnen aus. Startet die App beim Anmelden, bleibt er zu.
 
 Der Sync-Status (`.pala_state.json`) liegt im Sync-Ordner. Dadurch sehen alle Macs denselben Stand. Den alten Status aus `tools/` übernimmt der Sync beim ersten Mal automatisch.
 
 ## Selbst bauen (optional)
 ```bash
+git submodule update --init   # Bilder für den Leseplaneten
 python3 -m pip install pyinstaller pyserial
 ./mac/build_app.sh        # -> mac/build/Pala-Sync.zip
 ```

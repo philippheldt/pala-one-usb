@@ -7,6 +7,7 @@ import json
 import tempfile
 import argparse
 from datetime import datetime
+import pala_planet
 import pala_upload
 
 DEFAULT_SOURCE_DIR = os.path.expanduser("~/pCloud Drive/books-articles")
@@ -23,12 +24,12 @@ LEGACY_STATE_FILES = [
 
 # Machine-readable progress for the Mac app (enabled with --events).
 EVENTS = False
-STATS = {"uploaded": 0, "upload_failed": 0, "deleted_local": 0, "deleted_pala": 0, "quotes": 0}
+STATS = {"uploaded": 0, "upload_failed": 0, "deleted_local": 0, "deleted_pala": 0, "quotes": 0, "repaired": 0}
 
 
 def emit(event, **data):
     if EVENTS:
-        print("@@PALA " + json.dumps(dict(event=event, **data), ensure_ascii=False), flush=True)
+        print("@@PALA " + json.dumps(dict(event=event, **data), ensure_ascii=True), flush=True)
 
 
 def configure(source_dir):
@@ -107,27 +108,6 @@ def clean_and_merge_quotes(page_quotes):
 
     return final_quotes
 
-def extract_existing_quotes_from_md(md_path):
-    """Liest bereits bestehende Zitate aus einer existierenden Markdown-Datei aus."""
-    existing_quotes = []
-    if not os.path.exists(md_path):
-        return existing_quotes
-
-    try:
-        with open(md_path, "r", encoding="utf-8") as f:
-            content = f.read()
-
-        # Parst bestehende Zitate-Blöcke (> "Text" \n *(Seite X)*)
-        matches = re.findall(r'>\s*"?([\s\S]*?)"?\s*\n\*\((?:Seiten|Seite)\s*([0-9–\-]+)\)\*', content)
-        for text, page_num in matches:
-            # Bei Bereichen wie "3–4" nehmen wir die erste Seite für die Sortierung
-            first_page = page_num.split("–")[0].split("-")[0].strip()
-            existing_quotes.append((first_page, text.strip()))
-    except Exception as e:
-        print(f"   Hinweis: Konnte bestehende Markdown-Zitate nicht parsen: {e}")
-
-    return existing_quotes
-
 def generate_markdown_note(book_name, processed_quotes):
     """Generiert ein sauber strukturiertes Markdown-Dokument."""
     base_name = os.path.splitext(book_name)[0]
@@ -148,6 +128,53 @@ def generate_markdown_note(book_name, processed_quotes):
         lines.append(f"*({page_label})*\n")
 
     return "\n".join(lines)
+
+PAGE_LINE_RE = re.compile(r'^\*\((?:Seiten|Seite)\s*([0-9]+)', re.M)
+COUNT_LINE_RE = re.compile(r'^\*\*Anzahl Zitate:\*\*.*$', re.M)
+DATE_LINE_RE = re.compile(r'^\*\*Zuletzt aktualisiert:\*\*.*$', re.M)
+
+
+def render_quote_block(page_label, quote_text):
+    return f'> "{quote_text}"\n*({page_label})*\n'
+
+
+def append_quotes_to_note(md_path, book_name, raw_new_quotes):
+    """Hängt neue Zitate an die Notiz an, ohne Bestehendes zu verändern.
+    Nur die Kopfzeilen "Zuletzt aktualisiert" und "Anzahl Zitate" werden
+    aktualisiert. Gibt die Zahl der angehängten Zitate zurück."""
+    processed = clean_and_merge_quotes(raw_new_quotes)
+
+    if os.path.exists(md_path):
+        with open(md_path, "r", encoding="utf-8") as f:
+            content = f.read()
+    else:
+        content = generate_markdown_note(book_name, []).rstrip("\n") + "\n"
+
+    existing_pages = {int(p) for p in PAGE_LINE_RE.findall(content)}
+    new_blocks = []
+    for page_label, quote_text in processed:
+        first = re.search(r"[0-9]+", page_label)
+        # Die Seitenzahl allein reicht nicht: Mit anderer Schriftgröße steht dort anderer Text
+        if first and int(first.group(0)) in existing_pages and quote_text in content:
+            continue  # schon als Zitat vorhanden
+        new_blocks.append(render_quote_block(page_label, quote_text))
+
+    if not new_blocks:
+        return 0
+
+    content = content.rstrip("\n") + "\n\n" + "\n".join(new_blocks)
+
+    total = len(PAGE_LINE_RE.findall(content))
+    sync_date = datetime.now().strftime("%d.%m.%Y um %H:%M Uhr")
+    content = COUNT_LINE_RE.sub(lambda m: f"**Anzahl Zitate:** {total}", content, count=1)
+    content = DATE_LINE_RE.sub(lambda m: f"**Zuletzt aktualisiert:** {sync_date}  ", content, count=1)
+
+    tmp_path = md_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(tmp_path, md_path)
+    return len(new_blocks)
+
 
 def clear_pala_log(port):
     """Befiehlt dem Pala über USB, die /.zitate_log.txt auf 0 Bytes zu leeren."""
@@ -194,30 +221,21 @@ def sync_quotes_log(port):
 
                     new_quotes_by_book[book_name].append((page_num, quote_text))
 
-            # Für jedes Buch: Alte Zitate aus bestehender MD laden + Neue anfügen
+            # Für jedes Buch: neue Zitate an die bestehende Notiz ANHÄNGEN.
+            # Die Datei wird nicht neu geschrieben, damit Notizen und
+            # Bearbeitungen (Mac-App, Obsidian, ...) erhalten bleiben.
             for book_name, raw_new_quotes in new_quotes_by_book.items():
                 base_name = os.path.splitext(book_name)[0]
                 md_filename = f"Note_{base_name}.md"
                 md_path = os.path.join(NOTES_DIR, md_filename)
 
-                # 1. Vorhandene Zitate aus bestehender MD-Datei auslesen
-                all_raw_quotes = extract_existing_quotes_from_md(md_path)
-
-                # 2. Neue Zitate hinzufügen
-                all_raw_quotes.extend(raw_new_quotes)
-
-                # 3. Bereinigen, sortieren und zusammenführen
-                processed_quotes = clean_and_merge_quotes(all_raw_quotes)
-
-                # 4. Markdown erzeugen und speichern
-                md_code = generate_markdown_note(book_name, processed_quotes)
-
-                with open(md_path, "w", encoding="utf-8") as mf:
-                    mf.write(md_code)
-
-                print(f"✅ Zitate angehängt & aktualisiert: Notes/{md_filename}")
-                STATS["quotes"] += len(raw_new_quotes)
-                emit("quotes", book=book_name, count=len(raw_new_quotes), file=md_filename)
+                added = append_quotes_to_note(md_path, book_name, raw_new_quotes)
+                if added:
+                    print(f"✅ {added} Zitat(e) angehängt: Notes/{md_filename}")
+                    STATS["quotes"] += added
+                    emit("quotes", book=book_name, count=added, file=md_filename)
+                else:
+                    print(f"    Keine neuen Zitate für {book_name} (bereits vorhanden)")
 
             os.remove(temp_log)
 
@@ -299,6 +317,98 @@ def truncate_txt_to_today(txt_path):
 
     return os.path.abspath(txt_path)
 
+def repair_books(port, local_files):
+    """Replaces books whose text on the Pala isn't what it should be.
+
+    Firmware before November 2026 lost the space at the end of some USB packets
+    ("neueBotschaft"). Such books are a little shorter than the original. Reading
+    position, bookmarks and building site stay.
+    """
+    sizes = pala_upload.fetch_sizes(port)
+    if sizes is None:
+        print("\n    (Beschädigte Bücher lassen sich erst mit der neuen Pala-Firmware reparieren)")
+        return
+    # What was repaired before isn't tried again and again
+    done_file = os.path.join(SOURCE_DIR, ".pala_repaired.json")
+    try:
+        with open(done_file, "r") as f:
+            done = dict(json.load(f))
+    except Exception:
+        done = {}
+
+    print("\n--- PRÜFE BÜCHER AUF FEHLENDE LEERZEICHEN ---")
+    for name, size in sizes.items():
+        key = simplify_name(name)
+        if key not in local_files or "bibelfuerheute" in key or "bibelheute" in key:
+            continue
+        path = local_files[key][0]
+        try:
+            wanted = len(pala_upload.stored_text(pala_upload.book_bytes(path)))
+        except Exception as e:
+            print(f"    {os.path.basename(path)} nicht lesbar: {e}")
+            continue
+        # A very different size is another book or edition, not damage
+        if size == wanted or done.get(key) == wanted or abs(size - wanted) > 64 + wanted // 50:
+            continue
+        print(f"--> Repariere: {name} ({size} statt {wanted} Bytes)")
+        emit("uploading", name=name)
+        if pala_upload.upload_book(port, path, replace=name) != 0:
+            print("    Reparatur nicht möglich, das alte Exemplar bleibt.")
+            continue
+        STATS["repaired"] += 1
+        emit("repaired", name=name)
+        done[key] = wanted
+        try:
+            with open(done_file, "w") as f:
+                json.dump(done, f)
+        except OSError as e:
+            print(f"Warnung: {e}")
+
+
+def shelf(port, planet, names=None):
+    """The books on the Pala with their reading progress (None = unknown)."""
+    found = pala_upload.fetch_shelf(port)
+    if found is None:
+        # Older firmware: only what the reading planet knows
+        if names is None:
+            names = pala_upload.fetch_books(port)
+        found = [(n, 0, None) for n in names] if isinstance(names, list) else []
+    sites = [(simplify_name(s["title"]), s["permille"]) for s in planet["sites"]] if planet else []
+    books = []
+    for name, _, permille in found:
+        key = simplify_name(os.path.splitext(name)[0])
+        # Titles on the planet are cut off after 39 bytes
+        site = max((p for t, p in sites if t and (t == key or (len(t) > 24 and key.startswith(t)))), default=None)
+        if permille is None or site == 1000:
+            permille = site
+        books.append({"name": name, "permille": permille})
+    return books
+
+
+def send_to_app(port, names=None):
+    """Reading planet and shelf for the Mac app. The sync never fails because of it."""
+    if not EVENTS:
+        return
+    planet = pala_planet.read_planet(port)
+    if planet:
+        emit("planet", planet=planet)
+    try:
+        emit("books", books=shelf(port, planet, names))
+    except Exception as e:
+        print(f"Bücherregal konnte nicht gelesen werden: {e}")
+
+
+def run_planet(port=None):
+    port = port or pala_upload.find_port()
+    if not port:
+        emit("error", message="Kein Pala über USB gefunden.")
+        return 1
+    emit("step", name="Bücher und Leseplanet abholen")
+    send_to_app(port)
+    emit("done", **STATS)
+    return 0
+
+
 def run_sync(port=None):
     if not os.path.isdir(SOURCE_DIR):
         print(f"Sync-Ordner nicht gefunden: {SOURCE_DIR}")
@@ -329,6 +439,16 @@ def run_sync(port=None):
     for b in pala_books:
         pala_simple_set.add(simplify_name(b))
         pala_simple_set.add(simplify_name(os.path.basename(b)))
+
+    emit("step", name="Bücher und Leseplanet abholen")
+    send_to_app(port, pala_books)
+
+    # Older firmware cuts off long names. Such a book is still on the Pala: without
+    # this it would look "read" and its original would be deleted from pCloud.
+    cut_names = [simplify_name(b) for b in pala_books if not b.lower().endswith(".txt")]
+
+    def on_pala(simple_name):
+        return simple_name in pala_simple_set or any(c and simple_name.startswith(c) for c in cut_names)
 
     previous_pala_state = load_state()
 
@@ -368,7 +488,7 @@ def run_sync(port=None):
         if "bibelfuerheute" in simple_name or "bibelheute" in simple_name:
             continue
 
-        if simple_name in previous_pala_state and simple_name not in pala_simple_set:
+        if simple_name in previous_pala_state and not on_pala(simple_name):
             print(f"--> Fertig gelesen! Lösche lokal aus pCloud: {os.path.basename(filepath)}")
             try:
                 if os.path.exists(filepath):
@@ -383,6 +503,10 @@ def run_sync(port=None):
     print("\n--- PRÜFE AUF VOM MAC GELÖSCHTE BÜCHER ---")
     for remote_file in pala_books:
         if remote_file.endswith("zitate_log.txt") or remote_file.endswith(".zitate_log.txt"):
+            continue
+
+        if not remote_file.lower().endswith(".txt"):
+            print(f"    Name zu lang für die Firmware auf dem Pala, bleibt unverändert: {remote_file}")
             continue
 
         simple_remote = simplify_name(remote_file)
@@ -425,7 +549,7 @@ def run_sync(port=None):
             pala_upload.upload_book(port, upload_src)
 
         else:
-            if simple_full not in pala_simple_set and simple_base not in pala_simple_set:
+            if not on_pala(simple_full) and not on_pala(simple_base):
                 print(f"--> Übertrage neu auf Pala: {os.path.basename(local_path)}")
                 emit("uploading", name=os.path.basename(local_path))
                 if pala_upload.upload_book(port, local_path) == 0:
@@ -441,6 +565,10 @@ def run_sync(port=None):
         current_pala_state.add(simple_base)
 
     save_state(current_pala_state)
+    repair_books(port, {k: v for k, v in local_files.items() if v[0] not in processed_removals})
+
+    if STATS["deleted_pala"] + STATS["uploaded"] + STATS["repaired"] > 0:
+        send_to_app(port)
 
     print("\nSpiegelung erfolgreich beendet!")
     emit("done", **STATS)
@@ -453,6 +581,7 @@ def main():
     parser.add_argument("--source", default=DEFAULT_SOURCE_DIR, help="Sync-Ordner (Standard: ~/pCloud Drive/books-articles)")
     parser.add_argument("--port", help="Serieller Port (Standard: automatisch)")
     parser.add_argument("--events", action="store_true", help="Maschinenlesbare Fortschrittszeilen ausgeben (für die Mac-App)")
+    parser.add_argument("--planet", action="store_true", help="Nur Bücherliste und Leseplanet abholen, nichts synchronisieren (für die Mac-App)")
     args = parser.parse_args()
 
     try:
@@ -463,7 +592,7 @@ def main():
     EVENTS = args.events
     configure(args.source)
     try:
-        return run_sync(args.port)
+        return run_planet(args.port) if args.planet else run_sync(args.port)
     except Exception as e:
         print(f"Fehler: {e}")
         emit("error", message=str(e))

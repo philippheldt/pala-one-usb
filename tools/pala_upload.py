@@ -32,7 +32,9 @@ except ImportError:
     sys.exit(2)
 
 BAUD = 115200
-CHUNK = 256
+# The reader takes 120 bytes at a time and can hold 128 more while it writes to
+# its flash. Larger blocks lose their end then and have to be sent again.
+CHUNK = 240
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +333,73 @@ def main():
         return upload_book(port, cmd)
 
 
-def upload_book(port, book):
+_TYPOGRAPHY = [("\u00a0", " "), ("…", "...")] + [(c, '"') for c in "«»\u0093\u0094\u0084“”„‟‹›"] + \
+              [(c, "'") for c in "\u0091\u0092\u0082‘’‚‛"] + [(c, "-") for c in "–—―"]
+
+
+def stored_text(data):
+    """What the reader makes of an uploaded text (normalizeTypography and
+    TextCompactor in the firmware)."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    for char, plain in _TYPOGRAPHY:
+        data = data.replace(char.encode(), plain.encode())
+    data = data.replace(b"\r", b"").replace(b"\t", b" ")
+    data = re.sub(rb" *\n[ \n]*", lambda m: b"\n" * min(2, m[0].count(b"\n")), data)
+    return re.sub(rb" +", b" ", data).strip(b" \n")
+
+
+def book_bytes(book):
+    """The text of a local book the way it is uploaded."""
+    if book.lower().endswith(".epub"):
+        return convert_epub_to_text(book)[0].encode("utf-8")
+    with open(book, "rb") as f:
+        return f.read()
+
+
+def fetch_shelf(port):
+    """[(file name, bytes, reading position in 1/1000 or None)] of the books on the
+    reader, None if its firmware can't tell (and can't replace books either)."""
+    def info(ser, fast):
+        ser.write(b"PALA:INFO\n")
+        ser.flush()
+        return read_until(ser, ("PALA:INFO:",), deadline=(6 if fast else 15))
+
+    def attempt(ser, fast):
+        ser.write(b"PALA:SIZES\n")
+        ser.flush()
+        found = []
+        deadline = time.time() + (15 if fast else 30)
+        while time.time() < deadline:
+            line = ser.readline().decode(errors="replace").strip()
+            if line.startswith("PALA:SIZE:"):
+                match = re.match(r"PALA:SIZE:(\d+):(?:(-?\d+):)?(.*)", line)
+                if match:
+                    position = int(match[2]) if match[2] else -1
+                    found.append((match[3], int(match[1]), position if position >= 0 else None))
+            elif line.startswith("PALA:SIZEEND:"):
+                return found if len(found) == int(line[len("PALA:SIZEEND:"):]) else None
+        return None
+
+    line = run_with_wake(port, info)
+    if not isinstance(line, str) or ";replace=1" not in line:
+        return None
+    found = run_with_wake(port, attempt)
+    return found if isinstance(found, list) else None
+
+
+def fetch_sizes(port):
+    """{file name: bytes} of the books on the reader, None if its firmware can't replace books."""
+    found = fetch_shelf(port)
+    if found is None:
+        return None
+    # The same name in two folders can't be told apart
+    names = [f[0] for f in found]
+    return {name: size for name, size, _ in found if names.count(name) == 1}
+
+
+def upload_book(port, book, replace=None):
+    """replace: name of the book on the reader whose text is replaced."""
     if not os.path.isfile(book):
         print(f"File not found: {book}")
         return 2
@@ -365,10 +433,12 @@ def upload_book(port, book):
             os.unlink(tmp_path)
         return 2
 
+    if replace:
+        name = replace
     print(f"Uploading '{name}' ({size} bytes) to {port} ...")
 
     def attempt(ser, fast):
-        ser.write(f"PALA:UP:{name}:{size}\n".encode())
+        ser.write(f"PALA:{'REP' if replace else 'UP'}:{name}:{size}\n".encode())
         ser.flush()
 
         ok_line = read_until(ser, ("PALA:OK:", "PALA:ERR:"), deadline=(5 if fast else 180))
