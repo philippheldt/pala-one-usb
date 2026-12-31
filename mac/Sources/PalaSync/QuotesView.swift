@@ -43,7 +43,7 @@ struct QuotesView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: Look.radius).fill(Look.page))
+            .background(RoundedRectangle(cornerRadius: Look.radius).fill(Color.white))
             .padding(12)
 
             ScrollView {
@@ -54,7 +54,6 @@ struct QuotesView: View {
                 .padding(.bottom, 12)
             }
         }
-        .background(Color.white)
     }
 
     private func row(_ book: BookNotes) -> some View {

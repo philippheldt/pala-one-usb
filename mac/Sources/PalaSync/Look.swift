@@ -11,7 +11,6 @@ enum Look {
     /// Green for text; the one above is too light to read in small sizes.
     static let leaf = Color(hex: 0x3f8264)
     static let ground = Color(hex: 0x499475)
-    static let sky = Color(hex: 0xd5e8ef)
     static let sand = Color(hex: 0xfaf3e2)
     static let red = Color(hex: 0xde576e)
     static let text = Color(hex: 0x202020)

@@ -87,7 +87,7 @@ struct MainView: View {
                     .padding(.trailing, 8)
                     .accessibilityLabel("Leseplanet")
             }
-            .background(Look.sky)
+            .background(Color.white)
             QuotesView(selection: $selection, search: $search)
             settings
         }
@@ -285,7 +285,7 @@ struct BookCover: View {
             Image(systemName: "star.fill").font(.system(size: 14)).foregroundStyle(Color(hex: 0xf1990e))
         } else if let percent = book.percent {
             HStack(spacing: 6) {
-                LookBar(value: Double(percent) / 100, track: .white, fill: Look.ground).frame(width: 50, height: 8)
+                LookBar(value: Double(percent) / 100, track: Look.mint, fill: Look.ground).frame(width: 50, height: 8)
                 Text("\(percent) %").font(Look.number(13)).foregroundStyle(Look.leaf).fixedSize().offset(y: 1)
             }
         }
