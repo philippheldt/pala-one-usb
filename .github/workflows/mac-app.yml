@@ -31,6 +31,7 @@ jobs:
         env:
           PALA_PICTURE: ${{ runner.temp }}/window.jpg
           PALA_PLANET_PICTURE: ${{ runner.temp }}/planet.jpg
+          PALA_FONTS_DIR: ${{ github.workspace }}/mac/fonts
           PALA_PLANET_DIR: ${{ runner.temp }}/planet
         run: |
           planet/collect.sh "$PALA_PLANET_DIR"

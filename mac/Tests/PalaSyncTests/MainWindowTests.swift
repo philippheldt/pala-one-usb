@@ -36,6 +36,11 @@ final class MainWindowTests: XCTestCase {
         *(Seiten 40–41)*
         """.write(to: folder.appendingPathComponent("Note_Der_Steppenwolf.md"), atomically: true, encoding: .utf8)
 
+        if ProcessInfo.processInfo.environment["PALA_FONTS_DIR"] != nil {
+            XCTAssertTrue(Look.fontsRegistered)
+            XCTAssertNotNil(NSFont(name: "Poppins-SemiBold", size: 12))
+            XCTAssertNotNil(NSFont(name: "LuckiestGuy-Regular", size: 12))
+        }
         let model = SyncModel()
         model.books = ShelfBook.parse(json)
         model.lastSummary = "Zuletzt 31.12. 16:56: 4 neue Zitate"
@@ -47,6 +52,7 @@ final class MainWindowTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
         window.contentView = view
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(2))

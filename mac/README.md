@@ -11,6 +11,7 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 ## Bedienung
 - **Das Fenster** zeigt alles auf einen Blick: oben Status und **Synchronisieren**, darunter die Bücher auf dem Pala mit Lesefortschritt, dann deine Zitate und ganz unten die Einstellungen. Ein Klick auf das Planeten-Symbol im Dock öffnet es. Ohne Pala siehst du den zuletzt abgeholten Stand.
 - **Regal**: Bücher stehen als Einbände da, Artikel (Texte unter 60 KB, rund 10.000 Wörter) rechts daneben als Papierblätter. Artikel bekommen kein Haus auf dem Leseplaneten. Auf dem Pala haben sie in der Bücherliste ebenfalls ein Blatt statt eines Buchs. Die Zahl auf einem Buch sind seine Zitate, ein Klick zeigt sie. Den Fortschritt aller Bücher kennt erst die aktuelle Pala-Firmware, vorher nur den der Bücher auf dem Leseplaneten.
+- **Aussehen**: Farben, Schriften (Poppins, Luckiest Guy; Lizenzen in `mac/fonts`) und Bäume stammen aus feedbackplanet. Ein Stern unter einem Buch heißt: fertig gelesen.
 - **Zitate**: suchen, kopieren, mit Notizen versehen, bearbeiten (Doppelklick) und löschen. Sie liegen als Markdown im Ordner `Notes`. Der Sync hängt neue Zitate an und lässt deine Änderungen stehen.
 - Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
 - **Automatisch beim Anstecken**: Sobald der Pala per USB erkannt wird, startet der Sync.

@@ -14,7 +14,6 @@ struct QuotesView: View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: 260)
-            Divider()
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -31,36 +30,58 @@ struct QuotesView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .bold)).foregroundStyle(Look.leaf)
                 TextField("In allen Zitaten suchen", text: $search)
                     .textFieldStyle(.plain)
+                    .font(Look.font(12.5, .regular))
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Look.leaf)
                 }
             }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
-            .padding(10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: Look.radius).fill(Look.page))
+            .padding(12)
 
-            List(store.books, selection: $selection) { book in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(book.title)
-                        .font(.system(.body, design: .serif))
-                        .lineLimit(2)
-                    Text(book.quotes.count == 1 ? "1 Zitat" : "\(book.quotes.count) Zitate")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(store.books) { row($0) }
                 }
-                .padding(.vertical, 3)
-                .tag(book.url)
-                .contextMenu {
-                    Button("Im Finder zeigen") { store.revealInFinder(book) }
-                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             }
-            .listStyle(.sidebar)
+        }
+        .background(Color.white)
+    }
+
+    private func row(_ book: BookNotes) -> some View {
+        let selected = search.isEmpty && book.url == selectedBook?.url
+        return Button {
+            search = ""
+            selection = book.url
+        } label: {
+            HStack(spacing: 8) {
+                Text(book.title)
+                    .font(Look.font(12.5, selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Look.leaf : Look.text)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                Text("\(book.quotes.count)").font(Look.number(14)).foregroundStyle(selected ? Look.leaf : Look.green).offset(y: 1)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: Look.radius).fill(selected ? Look.mint : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(book.title), \(book.quotes.count) Zitate")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu {
+            Button("Im Finder zeigen") { store.revealInFinder(book) }
         }
     }
 
@@ -88,13 +109,12 @@ struct EmptyStateView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "quote.opening")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(title).font(.system(.title2, design: .serif))
+            Look.plant("ei4").frame(width: 90, height: 90)
+            Text(title).font(Look.font(20, .bold)).foregroundStyle(Look.leaf)
             Text(message)
+                .font(Look.font(13, .regular))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Look.quiet)
                 .frame(maxWidth: 360)
         }
         .padding(40)
@@ -109,16 +129,17 @@ struct BookQuotesView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(book.title)
-                        .font(.system(size: 30, weight: .semibold, design: .serif))
+                        .font(Look.font(26, .bold))
+                        .foregroundStyle(Look.leaf)
                         .textSelection(.enabled)
                     Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(Look.font(12.5, .regular))
+                        .foregroundStyle(Look.quiet)
                 }
                 .padding(.bottom, 8)
 
                 if book.quotes.isEmpty {
-                    Text("Keine Zitate in dieser Datei.").foregroundStyle(.secondary)
+                    Text("Keine Zitate in dieser Datei.").font(Look.font(13, .regular)).foregroundStyle(Look.quiet)
                 }
                 ForEach(book.sortedQuotes) { quote in
                     QuoteCard(book: book, quote: quote)
@@ -129,7 +150,7 @@ struct BookQuotesView: View {
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Look.page)
     }
 
     private var subtitle: String {
@@ -164,7 +185,8 @@ struct SearchResultsView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(res, id: \.0.url) { book, quotes in
                         Text(book.title)
-                            .font(.system(size: 20, weight: .semibold, design: .serif))
+                            .font(Look.font(18, .bold))
+                            .foregroundStyle(Look.leaf)
                             .padding(.top, 12)
                         ForEach(quotes) { quote in
                             QuoteCard(book: book, quote: quote)
@@ -176,7 +198,7 @@ struct SearchResultsView: View {
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Look.page)
         }
     }
 }
@@ -198,13 +220,10 @@ struct QuoteCard: View {
         }
         .padding(22)
         .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color(nsColor: .textBackgroundColor))
-                .shadow(color: .black.opacity(hovering && !editing ? 0.08 : 0.04), radius: hovering ? 8 : 4, y: 2)
+            RoundedRectangle(cornerRadius: Look.radius).fill(Color.white)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(editing ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.07), lineWidth: 1)
+            RoundedRectangle(cornerRadius: Look.radius).strokeBorder(editing ? Look.green : .clear, lineWidth: 2)
         )
         .onHover { hovering = $0 }
         .confirmationDialog("Dieses Zitat löschen?", isPresented: $confirmDelete) {
@@ -219,25 +238,28 @@ struct QuoteCard: View {
 
     private var display: some View {
         HStack(alignment: .top, spacing: 16) {
-            Text("„")
-                .font(.system(size: 44, weight: .regular, design: .serif))
-                .foregroundStyle(Color.accentColor.opacity(0.55))
-                .frame(width: 22, alignment: .leading)
-                .offset(y: -6)
+            Image(systemName: "quote.opening")
+                .font(.system(size: 20, weight: .black))
+                .foregroundStyle(Look.green)
+                .padding(.top, 3)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 12) {
                 Text(quote.text)
-                    .font(.system(size: 17, design: .serif))
-                    .lineSpacing(5)
+                    .font(Look.font(15, .regular))
+                    .lineSpacing(4)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 10) {
                     if let page = quote.pageLabel {
-                        Text(page.uppercased())
-                            .font(.caption2.weight(.semibold))
-                            .tracking(1.2)
-                            .foregroundStyle(.secondary)
+                        Text(page)
+                            .font(Look.number(12))
+                            .foregroundStyle(Look.leaf)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 6)
+                            .padding(.bottom, 4)
+                            .background(Capsule().fill(Look.mint))
                     }
                     Spacer()
                     actions
@@ -247,17 +269,17 @@ struct QuoteCard: View {
                 if !quote.note.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "note.text")
-                            .foregroundStyle(.secondary)
-                            .font(.callout)
+                            .foregroundStyle(Color(hex: 0xf1990e))
+                            .font(.system(size: 13, weight: .bold))
                         Text(Self.renderNote(quote.note))
-                            .font(.callout)
+                            .font(Look.font(13, .regular))
                             .lineSpacing(3)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.accentColor.opacity(0.07)))
+                    .background(RoundedRectangle(cornerRadius: Look.radius).fill(Look.sand))
                 }
             }
         }
@@ -280,7 +302,8 @@ struct QuoteCard: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
         }
-        .font(.caption)
+        .font(Look.font(12))
+        .foregroundStyle(Look.leaf)
     }
 
     @ViewBuilder
@@ -301,30 +324,30 @@ struct QuoteCard: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Zitat").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Zitat").font(Look.font(12, .semibold)).foregroundStyle(Look.leaf)
                 Spacer()
                 if let page = quote.pageLabel {
-                    Text(page).font(.caption).foregroundStyle(.secondary)
+                    Text(page).font(Look.font(12, .regular)).foregroundStyle(Look.quiet)
                 }
             }
             TextEditor(text: $draftText)
-                .font(.system(size: 15, design: .serif))
+                .font(Look.font(14, .regular))
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 110)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Look.page))
 
-            Text("Notiz").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Notiz").font(Look.font(12, .semibold)).foregroundStyle(Look.leaf)
                 .padding(.top, 4)
             TextEditor(text: $draftNote)
-                .font(.callout)
+                .font(Look.font(13, .regular))
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 70)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Look.page))
             Text("Tipp: **fett** und *kursiv* funktionieren in der Notiz.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(Look.font(11, .regular))
+                .foregroundStyle(Look.quiet)
 
             HStack {
                 Spacer()
@@ -335,8 +358,10 @@ struct QuoteCard: View {
                         editing = false
                     }
                 }
+                .buttonStyle(LookButton(main: true))
                 .keyboardShortcut(.defaultAction)
             }
+            .buttonStyle(LookButton())
             .padding(.top, 4)
         }
     }
