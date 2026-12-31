@@ -186,12 +186,13 @@ struct BookCover: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(book.title)
-                .font(.system(size: 11.5, weight: .medium, design: .serif))
+                .font(.system(size: 11, weight: .medium, design: .serif))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.leading)
                 .lineLimit(6)
                 .padding(.leading, 14)
-                .padding([.trailing, .top], 8)
+                .padding(.trailing, 4)
+                .padding(.top, 8)
                 .frame(width: 92, height: 124, alignment: .topLeading)
                 .background(color)
                 .overlay(alignment: .leading) { Color.black.opacity(0.14).frame(width: 6) }
@@ -205,7 +206,7 @@ struct BookCover: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 3))
                 .shadow(color: .black.opacity(0.2), radius: 2, x: 1)
-            caption
+            ZStack { caption }   // keeps its height when there's nothing to say
                 .padding(.top, 9)
                 .frame(width: 92, height: Self.captionHeight)
         }

@@ -337,6 +337,7 @@ def repair_books(port, local_files):
         done = {}
 
     print("\n--- PRÜFE BÜCHER AUF FEHLENDE LEERZEICHEN ---")
+    intact = 0
     for name, size in sizes.items():
         key = simplify_name(name)
         if key not in local_files or "bibelfuerheute" in key or "bibelheute" in key:
@@ -348,7 +349,11 @@ def repair_books(port, local_files):
             print(f"    {os.path.basename(path)} nicht lesbar: {e}")
             continue
         # A very different size is another book or edition, not damage
-        if size == wanted or done.get(key) == wanted or abs(size - wanted) > 64 + wanted // 50:
+        if size == wanted or done.get(key) == wanted:
+            intact += 1
+            continue
+        if abs(size - wanted) > 64 + wanted // 50:
+            print(f"    Andere Fassung auf dem Pala, bleibt so: {name} ({size} statt {wanted} Bytes)")
             continue
         print(f"--> Repariere: {name} ({size} statt {wanted} Bytes)")
         emit("uploading", name=name)
@@ -363,6 +368,7 @@ def repair_books(port, local_files):
                 json.dump(done, f)
         except OSError as e:
             print(f"Warnung: {e}")
+    print(f"    {intact} Bücher stimmen mit dem Original überein")
 
 
 def shelf(port, planet, names=None):
