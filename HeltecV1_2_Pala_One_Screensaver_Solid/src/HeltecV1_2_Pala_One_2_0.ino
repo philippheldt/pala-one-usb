@@ -1228,6 +1228,22 @@ static int savedPageForBookPath(const String& path) {
   return (p < 0) ? 0 : p;
 }
 
+// Reading position of a book in 1/1000, -1 if it isn't known.
+static int savedPermilleForBook(const String& path) {
+  const int page = savedPageForBookPath(path);
+  if (page == 0) return 0;
+  File f = FS.open("/pc_" + prefKeyForBook(path) + ".bin", "r");
+  if (!f) return -1;
+  // Header of savePageOffsetCacheForBook, followed by the offset of every page
+  uint32_t head[3] = {0, 0, 0}, offset = 0;
+  uint16_t count = 0;
+  bool ok = f.read((uint8_t*)head, sizeof(head)) == sizeof(head) && f.read((uint8_t*)&count, sizeof(count)) == sizeof(count) &&
+            count > 0 && head[1] > 0 && f.seek(sizeof(head) + sizeof(count) + min(page, count - 1) * sizeof(offset)) &&
+            f.read((uint8_t*)&offset, sizeof(offset)) == sizeof(offset);
+  f.close();
+  return ok ? (int)min((uint64_t)1000, (uint64_t)offset * 1000 / head[1]) : -1;
+}
+
 static uint32_t pageCacheFingerprint() {
   const LayoutMetrics& m = getMetrics();
   uint32_t h = fnv1a32("pala_offsets");
@@ -5013,7 +5029,9 @@ static void pollSerialUpload() {
           Serial.flush();
           break;
         }
-        // Lets the PC notice books that were damaged by an older firmware
+        // Size and reading position of every book. The size lets the PC notice books
+        // that were damaged by an older firmware.
+        // PALA:SIZE:<bytes>:<position in 1/1000 or -1>:<name>
         if (line.equalsIgnoreCase("PALA:SIZES")) {
           loadBooks();
           for (int i = 0; i < g_library.bookCount; i++) {
@@ -5021,6 +5039,8 @@ static void pollSerialUpload() {
             File bf = FS.open(path, "r");
             Serial.print("PALA:SIZE:");
             Serial.print(bf ? (uint32_t)bf.size() : 0);
+            Serial.print(":");
+            Serial.print(savedPermilleForBook(path));
             Serial.print(":");
             Serial.println(lastPathComponent(path));
             if (bf) bf.close();

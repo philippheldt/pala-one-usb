@@ -23,11 +23,15 @@ final class SyncModel: ObservableObject {
     @Published var launchAtLogin: Bool
     /// Reading planet as JSON, as last seen on the Pala.
     @Published var planetJSON: String?
+    /// Books on the Pala, as last seen there.
+    @Published var books: [ShelfBook]
     @Published var showPlanetOnConnect: Bool {
         didSet { UserDefaults.standard.set(showPlanetOnConnect, forKey: Keys.showPlanet) }
     }
     /// Called when the Pala is plugged in (true) or unplugged (false).
     var onConnectionChange: ((Bool) -> Void)?
+
+    let quoteStore = QuoteStore()
 
     private enum Keys {
         static let folder = "sourceFolder"
@@ -35,12 +39,13 @@ final class SyncModel: ObservableObject {
         static let summary = "lastSummary"
         static let failed = "lastFailed"
         static let planet = "planet"
+        static let books = "books"
         static let showPlanet = "showPlanetOnConnect"
     }
 
     private var monitorTimer: Timer?
     private var process: Process?
-    /// Only the planet is being fetched: no summary, no notification.
+    /// Only the planet and the list of books are being fetched: no summary, no notification.
     private var planetOnly = false
     private var outputPipe: Pipe?
     private var lineBuffer = ""
@@ -60,6 +65,7 @@ final class SyncModel: ObservableObject {
         autoSync = d.bool(forKey: Keys.autoSync)
         launchAtLogin = (SMAppService.mainApp.status == .enabled)
         planetJSON = d.string(forKey: Keys.planet)
+        books = ShelfBook.parse(d.string(forKey: Keys.books))
         showPlanetOnConnect = d.bool(forKey: Keys.showPlanet)
         lastSummary = d.string(forKey: Keys.summary)
         lastFailed = d.bool(forKey: Keys.failed)
@@ -72,12 +78,12 @@ final class SyncModel: ObservableObject {
             d.set(Self.defaultFolder.path, forKey: Keys.folder)
         }
 
+        quoteStore.notesFolder = sourceFolder?.appendingPathComponent("Notes")
+
         // Do not auto-sync just because the app was started while the Pala
         // is already plugged in; only react to plugging it in.
         deviceConnected = !Self.serialPorts().isEmpty
         startMonitoring()
-
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     // MARK: - Status
@@ -118,7 +124,7 @@ final class SyncModel: ObservableObject {
             guard let self, self.deviceConnected else { return }
             if self.autoSync && self.sourceFolder != nil {
                 self.startSync()   // brings the planet along
-            } else if self.showPlanetOnConnect {
+            } else {
                 self.fetchPlanet()
             }
         }
@@ -139,6 +145,7 @@ final class SyncModel: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url {
             sourceFolder = url
             UserDefaults.standard.set(url.path, forKey: Keys.folder)
+            quoteStore.notesFolder = url.appendingPathComponent("Notes")
         }
     }
 
@@ -185,7 +192,7 @@ final class SyncModel: ObservableObject {
         run(command, arguments: ["--source", folder.path, "--events"])
     }
 
-    /// Reads just the planet; nothing is synced or deleted.
+    /// Reads just the planet and the list of books; nothing is synced or deleted.
     func fetchPlanet() {
         guard !isSyncing, deviceConnected, let command = syncCommand() else { return }
         planetOnly = true
@@ -286,6 +293,12 @@ final class SyncModel: ObservableObject {
             let text = String(decoding: data, as: UTF8.self)
             planetJSON = text
             UserDefaults.standard.set(text, forKey: Keys.planet)
+        case "books":
+            guard let list = obj["books"],
+                  let data = try? JSONSerialization.data(withJSONObject: list) else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            books = ShelfBook.parse(text)
+            UserDefaults.standard.set(text, forKey: Keys.books)
         case "error":
             errorMessage = obj["message"] as? String ?? "Unbekannter Fehler"
         case "done":
@@ -307,6 +320,7 @@ final class SyncModel: ObservableObject {
         process = nil
         outputPipe = nil
         isSyncing = false
+        quoteStore.reload()
         currentStep = ""
         progress = nil
         if planetOnly { return }

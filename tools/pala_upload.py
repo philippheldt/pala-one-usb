@@ -357,8 +357,9 @@ def book_bytes(book):
         return f.read()
 
 
-def fetch_sizes(port):
-    """{file name: bytes} of the books on the reader, None if its firmware can't replace books."""
+def fetch_shelf(port):
+    """[(file name, bytes, reading position in 1/1000 or None)] of the books on the
+    reader, None if its firmware can't tell (and can't replace books either)."""
     def info(ser, fast):
         ser.write(b"PALA:INFO\n")
         ser.flush()
@@ -372,21 +373,29 @@ def fetch_sizes(port):
         while time.time() < deadline:
             line = ser.readline().decode(errors="replace").strip()
             if line.startswith("PALA:SIZE:"):
-                size, name = line[len("PALA:SIZE:"):].split(":", 1)
-                found.append((name, int(size)))
+                match = re.match(r"PALA:SIZE:(\d+):(?:(-?\d+):)?(.*)", line)
+                if match:
+                    position = int(match[2]) if match[2] else -1
+                    found.append((match[3], int(match[1]), position if position >= 0 else None))
             elif line.startswith("PALA:SIZEEND:"):
-                if len(found) != int(line[len("PALA:SIZEEND:"):]):
-                    return None
-                # The same name in two folders can't be told apart
-                names = [n for n, _ in found]
-                return {n: size for n, size in found if names.count(n) == 1}
+                return found if len(found) == int(line[len("PALA:SIZEEND:"):]) else None
         return None
 
     line = run_with_wake(port, info)
     if not isinstance(line, str) or ";replace=1" not in line:
         return None
-    sizes = run_with_wake(port, attempt)
-    return sizes if isinstance(sizes, dict) else None
+    found = run_with_wake(port, attempt)
+    return found if isinstance(found, list) else None
+
+
+def fetch_sizes(port):
+    """{file name: bytes} of the books on the reader, None if its firmware can't replace books."""
+    found = fetch_shelf(port)
+    if found is None:
+        return None
+    # The same name in two folders can't be told apart
+    names = [f[0] for f in found]
+    return {name: size for name, size, _ in found if names.count(name) == 1}
 
 
 def upload_book(port, book, replace=None):

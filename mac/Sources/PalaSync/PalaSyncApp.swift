@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 
 @main
 struct PalaSyncApp: App {
@@ -24,10 +25,11 @@ struct PalaSyncApp: App {
     }
 }
 
-/// Shows the planet when the app is opened and while the Pala is plugged in.
+/// Opens the window, and shows the planet while the Pala is plugged in.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = SyncModel.shared
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         model.onConnectionChange = { connected in
             if connected {
                 if model.showPlanetOnConnect { PlanetWindow.shared.show(model: model, automatic: true) }
@@ -39,16 +41,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.eventID == AEEventID(kAEOpenApplication) &&
             event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
-        if !atLogin { openPlanet() }
+        if !atLogin {
+            MainWindow.show(model: model)
+            openPlanet()
+        }
     }
 
     /// The app is opened again while it is running.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openPlanet()
+        MainWindow.show(model: SyncModel.shared)
+        SyncModel.shared.fetchPlanet()
         return false
     }
 
-    /// Closing the log window must not stop the automatic sync.
+    /// Closing the window must not stop the automatic sync.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// Right click on the Dock icon. macOS adds "Beenden" itself.
@@ -66,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(model.statusLine, nil)
         if let summary = model.lastSummary { add(summary, nil) }
         menu.addItem(.separator())
+        add("Bücher und Zitate", #selector(dockMain))
         add("Leseplanet anzeigen", #selector(dockPlanet))
         add("Jetzt synchronisieren", #selector(dockSync), enabled: !model.isSyncing)
         add("Protokoll anzeigen", #selector(dockLog))
@@ -77,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
+    @objc private func dockMain() { MainWindow.show(model: SyncModel.shared) }
     @objc private func dockPlanet() { openPlanet() }
     @objc private func dockSync() { SyncModel.shared.startSync() }
     @objc private func dockLog() { LogWindow.show(model: SyncModel.shared) }
@@ -104,7 +112,7 @@ enum LogWindow {
                 backing: .buffered,
                 defer: false
             )
-            w.title = "Pala Sync"
+            w.title = "Protokoll"
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: LogView().environmentObject(model))
             w.center()
@@ -126,6 +134,11 @@ struct MenuContent: View {
         }
 
         Divider()
+
+        Button("Bücher und Zitate") {
+            MainWindow.show(model: model)
+        }
+        .keyboardShortcut("b")
 
         Button(model.isSyncing ? "Synchronisiert …" : "Jetzt synchronisieren") {
             model.startSync()

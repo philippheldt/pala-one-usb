@@ -1,0 +1,59 @@
+import SwiftUI
+import XCTest
+@testable import PalaSync
+
+final class MainWindowTests: XCTestCase {
+    private let json = """
+    [{"name": "Ausgelesen.txt", "permille": 1000}, {"name": "Alte_Firmware.txt", "permille": null},
+     {"name": "Der_Steppenwolf.txt", "permille": 420}, {"name": "Feelgood Productivity.txt", "permille": 80},
+     {"name": "Die Gründe für Freiburgs Erfolgsserie.txt", "permille": 0}, {"name": "Walden.txt", "permille": 767}]
+    """
+
+    func testShelfOrder() {
+        let books = ShelfBook.parse(json)
+        XCTAssertEqual(books.map(\.percent), [76, 42, 8, nil, 0, 100])
+        XCTAssertEqual(books[1].title, "Der Steppenwolf")
+        XCTAssertEqual(ShelfBook.parse(nil), [])
+    }
+
+    /// Draws the window with example books. PALA_PICTURE: where to keep the picture.
+    func testWindowDraws() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try """
+        # 📝 Zitate: Der Steppenwolf
+        **Quelle:** `Der_Steppenwolf.txt`
+
+        > "Ein Beispielzitat, das zeigt, wie eine gespeicherte Seite im Fenster aussieht."
+        *(Seite 12)*
+
+        Meine Notiz dazu, **wichtig**.
+
+        > "Ein zweites Zitat."
+        *(Seiten 40–41)*
+        """.write(to: folder.appendingPathComponent("Note_Der_Steppenwolf.md"), atomically: true, encoding: .utf8)
+
+        let model = SyncModel()
+        model.books = ShelfBook.parse(json)
+        model.lastSummary = "Zuletzt 31.12. 16:56: 4 neue Zitate"
+        model.sourceFolder = URL(fileURLWithPath: "/tmp/books-articles")
+        model.quoteStore.notesFolder = folder
+        XCTAssertEqual(model.quoteStore.books.count, 1)
+
+        let view = NSHostingView(rootView: MainView().environmentObject(model).environmentObject(model.quoteStore))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        window.close()
+        let picture = try XCTUnwrap(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.7]))
+        if let path = ProcessInfo.processInfo.environment["PALA_PICTURE"] {
+            try picture.write(to: URL(fileURLWithPath: path))
+        }
+    }
+}
