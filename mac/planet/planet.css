@@ -38,15 +38,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 #tip.on { opacity: 1; }
 
 nav { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; justify-content: center; align-items: center; gap: 6px; }
-nav, #close { opacity: 0; transition: opacity .25s; }
-body.near nav, body.near #close { opacity: 1; }
+nav { opacity: 0; transition: opacity .25s; }
+body.near nav { opacity: 1; }
 nav.single { visibility: hidden; }
 button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #ddebe4; color: var(--green);
   font: 600 14px/18px -apple-system, BlinkMacSystemFont, sans-serif; }
 #dots { display: flex; gap: 5px; padding: 7px 8px; border-radius: 20px; background: #ddebe4; }
 #dots i { width: 6px; height: 6px; border-radius: 50%; background: #fff; }
 #dots i.on { background: var(--green); }
-#close { position: absolute; right: 4px; top: 4px; }
 
 #hint { position: absolute; left: 0; right: 0; bottom: 6px; margin: 0; text-align: center; font-size: 11px; }
 #hint span { padding: 4px 10px; border-radius: 30px; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }

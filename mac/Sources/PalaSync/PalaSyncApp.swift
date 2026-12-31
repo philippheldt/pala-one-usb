@@ -25,17 +25,13 @@ struct PalaSyncApp: App {
     }
 }
 
-/// Opens the window, and shows the planet while the Pala is plugged in.
+/// Opens the window when the app is opened and when the Pala is plugged in.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = SyncModel.shared
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        model.onConnectionChange = { connected in
-            if connected {
-                if model.showPlanetOnConnect { PlanetWindow.shared.show(model: model, automatic: true) }
-            } else {
-                PlanetWindow.shared.hideIfAutomatic()
-            }
+        model.onConnect = {
+            if model.showOnConnect { MainWindow.show(model: model, activate: false) }
         }
         // Stay quiet when macOS starts the app at login
         let event = NSAppleEventManager.shared().currentAppleEvent
@@ -43,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
         if !atLogin {
             MainWindow.show(model: model)
-            openPlanet()
+            model.fetchPlanet()
         }
     }
 
@@ -73,30 +69,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let summary = model.lastSummary { add(summary, nil) }
         menu.addItem(.separator())
         add("Bücher und Zitate", #selector(dockMain))
-        add("Leseplanet anzeigen", #selector(dockPlanet))
         add("Jetzt synchronisieren", #selector(dockSync), enabled: !model.isSyncing)
         add("Protokoll anzeigen", #selector(dockLog))
         menu.addItem(.separator())
         add("Sync-Ordner wählen …", #selector(dockFolder))
         add("Automatisch beim Anstecken", #selector(dockAutoSync), on: model.autoSync)
-        add("Leseplanet beim Anstecken zeigen", #selector(dockShowPlanet), on: model.showPlanetOnConnect)
+        add("Fenster beim Anstecken öffnen", #selector(dockShowOnConnect), on: model.showOnConnect)
         add("Beim Anmelden starten", #selector(dockLogin), on: model.launchAtLogin)
         return menu
     }
 
     @objc private func dockMain() { MainWindow.show(model: SyncModel.shared) }
-    @objc private func dockPlanet() { openPlanet() }
     @objc private func dockSync() { SyncModel.shared.startSync() }
     @objc private func dockLog() { LogWindow.show(model: SyncModel.shared) }
     @objc private func dockFolder() { SyncModel.shared.chooseFolder() }
     @objc private func dockAutoSync() { SyncModel.shared.autoSync.toggle() }
-    @objc private func dockShowPlanet() { SyncModel.shared.showPlanetOnConnect.toggle() }
+    @objc private func dockShowOnConnect() { SyncModel.shared.showOnConnect.toggle() }
     @objc private func dockLogin() { SyncModel.shared.setLaunchAtLogin(!SyncModel.shared.launchAtLogin) }
 
-    private func openPlanet() {
-        PlanetWindow.shared.show(model: SyncModel.shared, automatic: false)
-        SyncModel.shared.fetchPlanet()
-    }
 }
 
 /// The log window is managed with AppKit so it never opens by itself at
@@ -146,12 +136,6 @@ struct MenuContent: View {
         .keyboardShortcut("s")
         .disabled(model.isSyncing)
 
-        Button("Leseplanet anzeigen") {
-            PlanetWindow.shared.show(model: model, automatic: false)
-            model.fetchPlanet()
-        }
-        .keyboardShortcut("p")
-
         Button("Protokoll anzeigen") {
             LogWindow.show(model: model)
         }
@@ -165,7 +149,7 @@ struct MenuContent: View {
             model.chooseFolder()
         }
         Toggle("Automatisch beim Anstecken", isOn: $model.autoSync)
-        Toggle("Leseplanet beim Anstecken zeigen", isOn: $model.showPlanetOnConnect)
+        Toggle("Fenster beim Anstecken öffnen", isOn: $model.showOnConnect)
         Toggle("Beim Anmelden starten", isOn: Binding(
             get: { model.launchAtLogin },
             set: { model.setLaunchAtLogin($0) }

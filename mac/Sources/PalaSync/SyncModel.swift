@@ -25,11 +25,11 @@ final class SyncModel: ObservableObject {
     @Published var planetJSON: String?
     /// Books on the Pala, as last seen there.
     @Published var books: [ShelfBook]
-    @Published var showPlanetOnConnect: Bool {
-        didSet { UserDefaults.standard.set(showPlanetOnConnect, forKey: Keys.showPlanet) }
+    @Published var showOnConnect: Bool {
+        didSet { UserDefaults.standard.set(showOnConnect, forKey: Keys.showOnConnect) }
     }
-    /// Called when the Pala is plugged in (true) or unplugged (false).
-    var onConnectionChange: ((Bool) -> Void)?
+    /// Called when the Pala is plugged in.
+    var onConnect: (() -> Void)?
 
     let quoteStore = QuoteStore()
 
@@ -40,7 +40,7 @@ final class SyncModel: ObservableObject {
         static let failed = "lastFailed"
         static let planet = "planet"
         static let books = "books"
-        static let showPlanet = "showPlanetOnConnect"
+        static let showOnConnect = "showPlanetOnConnect"
     }
 
     private var monitorTimer: Timer?
@@ -61,12 +61,12 @@ final class SyncModel: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        d.register(defaults: [Keys.autoSync: true, Keys.showPlanet: true])
+        d.register(defaults: [Keys.autoSync: true, Keys.showOnConnect: true])
         autoSync = d.bool(forKey: Keys.autoSync)
         launchAtLogin = (SMAppService.mainApp.status == .enabled)
         planetJSON = d.string(forKey: Keys.planet)
         books = ShelfBook.parse(d.string(forKey: Keys.books))
-        showPlanetOnConnect = d.bool(forKey: Keys.showPlanet)
+        showOnConnect = d.bool(forKey: Keys.showOnConnect)
         lastSummary = d.string(forKey: Keys.summary)
         lastFailed = d.bool(forKey: Keys.failed)
 
@@ -117,7 +117,7 @@ final class SyncModel: ObservableObject {
         let connected = !Self.serialPorts().isEmpty
         guard connected != deviceConnected else { return }
         deviceConnected = connected
-        onConnectionChange?(connected)
+        if connected { onConnect?() }
         guard connected, !isSyncing else { return }
         // Give the USB serial driver a moment before talking to the Pala.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in

@@ -15,16 +15,16 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 - **Zitate**: suchen, kopieren, mit Notizen versehen, bearbeiten (Doppelklick) und löschen. Sie liegen als Markdown im Ordner `Notes`. Der Sync hängt neue Zitate an und lässt deine Änderungen stehen.
 - Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
 - **Automatisch beim Anstecken**: Sobald der Pala per USB erkannt wird, startet der Sync.
+- **Fenster beim Anstecken öffnen**: holt das Fenster nach vorn, sobald der Pala angesteckt wird. Die App, in der du gerade schreibst, behält die Tastatur.
 - **Synchronisieren** startet den Sync von Hand.
 - **Ordner** (unten rechts): Ist `~/pCloud Drive/books-articles` vorhanden, wird dieser Ordner automatisch genommen.
 - **Beschädigte Bücher**: Mit alter Firmware übertragene Bücher haben fehlende Leerzeichen („neueBotschaft“). Der Sync erkennt sie an der Länge und ersetzt den Text. Lesestand, Lesezeichen und Bauplatz bleiben. Dafür braucht der Pala die Firmware mit dem Befehl `PALA:REP`.
 - **Protokoll**: Fortschritt und vollständige Ausgabe. Das Protokoll liegt zusätzlich unter `~/Library/Logs/PalaSync.log`.
 
 ## Leseplanet
-Beim Öffnen der App und solange der Pala angesteckt ist, schwebt dein Leseplanet klein oben rechts auf dem Schreibtisch, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet). Er zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Was hinter ihm liegt, ist weichgezeichnet, damit er sich abhebt. Ohne Pala siehst du den zuletzt abgeholten Stand.
+Er steht im Fenster rechts neben dem Regal, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet), und zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Ohne Pala siehst du den zuletzt abgeholten Stand.
 - Maus auf ein Gebäude: Buchtitel und Lesefortschritt
-- Ziehen verschiebt den Planeten, × oder Esc schließt ihn. Bei mehreren Welten blättern die Pfeile unten.
-- **Leseplanet** öffnet ihn wieder, **Planet beim Anstecken** schaltet das automatische Öffnen aus. Startet die App beim Anmelden, bleibt er zu.
+- Bei mehreren Welten blättern die Pfeile unten.
 
 Der Sync-Status (`.pala_state.json`) liegt im Sync-Ordner. Dadurch sehen alle Macs denselben Stand. Den alten Status aus `tools/` übernimmt der Sync beim ersten Mal automatisch.
 

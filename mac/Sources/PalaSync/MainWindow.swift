@@ -1,12 +1,13 @@
 import SwiftUI
 import AppKit
 
-/// Everything in one window: the shelf, the quotes, sync and settings.
+/// Everything in one window: the shelf, the reading planet, the quotes, sync and settings.
 /// Managed with AppKit so it stays closed when macOS starts the app at login.
 enum MainWindow {
     private static var window: NSWindow?
 
-    static func show(model: SyncModel) {
+    /// `activate: false` brings it up without taking the keyboard from the app in use.
+    static func show(model: SyncModel, activate: Bool = true) {
         model.quoteStore.reload()
         if window == nil {
             let w = NSWindow(
@@ -27,8 +28,12 @@ enum MainWindow {
             window = w
             model.quoteStore.isShown = { [weak w] in w?.isVisible ?? false }
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        } else {
+            window?.orderFrontRegardless()
+        }
     }
 }
 
@@ -72,10 +77,17 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ShelfView(books: model.books, notes: store.books) { note in
-                search = ""
-                selection = note.url
+            HStack(alignment: .bottom, spacing: 0) {
+                ShelfView(books: model.books, notes: store.books) { note in
+                    search = ""
+                    selection = note.url
+                }
+                PlanetView(planet: model.planetJSON)
+                    .frame(width: PlanetView.size.width, height: PlanetView.size.height)
+                    .padding(.trailing, 8)
+                    .accessibilityLabel("Leseplanet")
             }
+            .background(Look.sky)
             QuotesView(selection: $selection, search: $search)
             settings
         }
@@ -101,10 +113,6 @@ struct MainView: View {
             }
             Spacer()
             Button("Protokoll") { LogWindow.show(model: model) }
-            Button("Leseplanet") {
-                PlanetWindow.shared.show(model: model, automatic: false)
-                model.fetchPlanet()
-            }
             Button("Synchronisieren") { model.startSync() }
                 .buttonStyle(LookButton(main: true))
                 .disabled(model.isSyncing)
@@ -118,7 +126,7 @@ struct MainView: View {
     private var settings: some View {
         HStack(spacing: 20) {
             Toggle("Automatisch beim Anstecken", isOn: $model.autoSync)
-            Toggle("Planet beim Anstecken", isOn: $model.showPlanetOnConnect)
+            Toggle("Fenster beim Anstecken öffnen", isOn: $model.showOnConnect)
             Toggle("Beim Anmelden starten", isOn: Binding(
                 get: { model.launchAtLogin },
                 set: { model.setLaunchAtLogin($0) }
@@ -151,7 +159,7 @@ struct ShelfView: View {
                     .font(Look.font(14))
                     .foregroundStyle(Look.leaf)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 130)
+                    .frame(height: PlanetView.size.height)
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .bottom, spacing: 16) {
@@ -163,10 +171,11 @@ struct ShelfView: View {
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 20)
+                    .padding(.bottom, 8)
                 }
             }
         }
-        .background(Look.sky)
+        .frame(maxWidth: .infinity)
     }
 
     private func group(_ books: [ShelfBook]) -> some View {

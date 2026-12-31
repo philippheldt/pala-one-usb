@@ -43,6 +43,12 @@ final class MainWindowTests: XCTestCase {
         }
         let model = SyncModel()
         model.books = ShelfBook.parse(json)
+        model.planetJSON = """
+        {"worlds": [0], "last": 0, "finds": 0, "sites": [
+         {"title": "Der kleine Prinz", "permille": 1000, "building": 0, "stage": 5, "green": [3, 5, 0, 1], "damage": 0, "finds": [0]},
+         {"title": "Momo", "permille": 1000, "building": 22, "stage": 5, "green": [5, 0, 2, 0], "damage": 0, "finds": [7]},
+         {"title": "Der Steppenwolf", "permille": 420, "building": 4, "stage": 2, "green": [0, 2, null, 2], "damage": 0, "finds": []}]}
+        """
         model.lastSummary = "Zuletzt 31.12. 16:56: 4 neue Zitate"
         model.sourceFolder = URL(fileURLWithPath: "/tmp/books-articles")
         model.quoteStore.notesFolder = folder
@@ -55,47 +61,18 @@ final class MainWindowTests: XCTestCase {
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = view
         window.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        RunLoop.main.run(until: Date().addingTimeInterval(4))
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        window.close()
-        let picture = try XCTUnwrap(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.7]))
+        XCTAssertNotNil(bitmap.representation(using: .jpeg, properties: [:]))
         if let path = ProcessInfo.processInfo.environment["PALA_PICTURE"] {
-            try picture.write(to: URL(fileURLWithPath: path))
+            // The planet is a web page: only a picture of the screen shows it
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-t", "jpg", "-l", "\(window.windowNumber)", path]
+            try capture.run()
+            capture.waitUntilExit()
         }
-    }
-
-    /// The planet in front of a window with text. Only a picture of the screen shows the
-    /// blur, so this one is for looking at: PALA_PLANET_PICTURE says where to keep it.
-    func testPlanetPicture() throws {
-        guard let path = ProcessInfo.processInfo.environment["PALA_PLANET_PICTURE"] else {
-            throw XCTSkip("PALA_PLANET_PICTURE not set")
-        }
-        let screen = try XCTUnwrap(NSScreen.main)
-        let text = Text(String(repeating: "Text hinter dem Leseplaneten, der ihn nicht stören soll. ", count: 60))
-            .padding().frame(width: 560, height: 420, alignment: .topLeading).background(Color.white)
-        let behind = NSWindow(contentRect: NSRect(x: screen.visibleFrame.maxX - 570, y: screen.visibleFrame.maxY - 430,
-                                                  width: 560, height: 420),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        behind.isReleasedWhenClosed = false
-        behind.contentView = NSHostingView(rootView: text)
-        behind.orderFrontRegardless()
-
-        let model = SyncModel()
-        model.planetJSON = """
-        {"worlds": [0], "last": 0, "finds": 0, "sites": [
-         {"title": "Der kleine Prinz", "permille": 1000, "building": 0, "stage": 5, "green": [3, 5, 0, 1], "damage": 0, "finds": [0]},
-         {"title": "Momo", "permille": 1000, "building": 22, "stage": 5, "green": [5, 0, 2, 0], "damage": 0, "finds": [7]},
-         {"title": "Faust", "permille": 640, "building": 4, "stage": 3, "green": [0, 2, null, 2], "damage": 0, "finds": []}]}
-        """
-        PlanetWindow.shared.show(model: model, automatic: false)
-        RunLoop.main.run(until: Date().addingTimeInterval(5))
-
-        let capture = Process()
-        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-t", "jpg", path]
-        try capture.run()
-        capture.waitUntilExit()
-        behind.close()
+        window.close()
     }
 }
