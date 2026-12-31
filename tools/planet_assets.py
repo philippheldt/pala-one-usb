@@ -45,7 +45,6 @@ DISCS = ["mano", "mono", "neno", "sano", "veno"]
 SKY = [("cloud1", "day1", (405, 185), 27, -67), ("cloud2", "day2", (128, 136), 27, 47),
        ("plane", "day2", (98, 98), 36, 52), ("moon", "dar1", (355, 384), 26, 0),
        ("satellite", "dar1", (244, 60), 28, 60)]
-FINE_SKY = {"cloud1", "cloud2", "moon"}   # simple shapes, their outline would look heavy
 
 # Flat source colours -> ink level: 0 black, 1 dark (50 %), 2 medium (25 %), 3 light (12 %), 4 white
 LEVELS = {
@@ -210,20 +209,12 @@ def find(path, scale):
     return ink, mask, dx - 1, dy - 1 + round(SOURCE_RADIUS * scale)
 
 
-def sky(path, centre, half, angle, fine):
+def sky(path, centre, half, angle):
     levels, alpha = load(path)
     x, y = centre
     box = np.s_[y - half:y + half, x - half:x + half]
     # keep only the object itself, not stray stars around it
-    levels, alpha = levels[box], alpha[box]
-    if fine:
-        # Without the wide outline of the picture only the 2 px one remains,
-        # as wide as the horizon and the lines of the buildings
-        inner = alpha
-        for _ in range(9):
-            inner = np.logical_and.reduce(around(inner) + [inner])
-        levels = np.where(alpha & ~inner & (levels < 2), 4, levels)
-    return to_ink(levels, alpha, 0.62, angle)
+    return to_ink(levels[box], alpha[box], 0.62, angle)
 
 
 def pack(bits):
@@ -246,8 +237,8 @@ def main():
         jobs.append((on_horizon, f"{base}/trees_front/tree/{t}.png", TREE_ANGLES))
     for b, _ in BUSHES:
         jobs.append((on_horizon, f"{base}/trees_front/bush/{b}.png", BUSH_ANGLES))
-    for name, sheet, centre, half, angle in SKY:
-        jobs.append((sky, f"{base}/sky/{sheet}.png", centre, half, angle, name in FINE_SKY))
+    for _, sheet, centre, half, angle in SKY:
+        jobs.append((sky, f"{base}/sky/{sheet}.png", centre, half, angle))
     for code, _, folder in buildings:
         for stage in range(1, 6):
             jobs.append((on_globe, f"{folder}/{code}{stage}.png"))
