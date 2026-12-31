@@ -337,6 +337,7 @@ def repair_books(port, local_files):
         done = {}
 
     print("\n--- PRÜFE BÜCHER AUF FEHLENDE LEERZEICHEN ---")
+    intact = 0
     for name, size in sizes.items():
         key = simplify_name(name)
         if key not in local_files or "bibelfuerheute" in key or "bibelheute" in key:
@@ -348,7 +349,11 @@ def repair_books(port, local_files):
             print(f"    {os.path.basename(path)} nicht lesbar: {e}")
             continue
         # A very different size is another book or edition, not damage
-        if size == wanted or done.get(key) == wanted or abs(size - wanted) > 64 + wanted // 50:
+        if size == wanted or done.get(key) == wanted:
+            intact += 1
+            continue
+        if abs(size - wanted) > 64 + wanted // 50:
+            print(f"    Andere Fassung auf dem Pala, bleibt so: {name} ({size} statt {wanted} Bytes)")
             continue
         print(f"--> Repariere: {name} ({size} statt {wanted} Bytes)")
         emit("uploading", name=name)
@@ -363,25 +368,30 @@ def repair_books(port, local_files):
                 json.dump(done, f)
         except OSError as e:
             print(f"Warnung: {e}")
+    print(f"    {intact} Bücher stimmen mit dem Original überein")
+
+
+# Shorter texts are articles, as on the Pala (PLANET_MIN_BOOK_BYTES in the firmware)
+ARTICLE_BYTES = 60000
 
 
 def shelf(port, planet, names=None):
-    """The books on the Pala with their reading progress (None = unknown)."""
+    """The books and articles on the Pala with their reading progress (None = unknown)."""
     found = pala_upload.fetch_shelf(port)
     if found is None:
         # Older firmware: only what the reading planet knows
         if names is None:
             names = pala_upload.fetch_books(port)
-        found = [(n, 0, None) for n in names] if isinstance(names, list) else []
+        found = [(n, None, None) for n in names] if isinstance(names, list) else []
     sites = [(simplify_name(s["title"]), s["permille"]) for s in planet["sites"]] if planet else []
     books = []
-    for name, _, permille in found:
+    for name, size, permille in found:
         key = simplify_name(os.path.splitext(name)[0])
         # Titles on the planet are cut off after 39 bytes
         site = max((p for t, p in sites if t and (t == key or (len(t) > 24 and key.startswith(t)))), default=None)
         if permille is None or site == 1000:
             permille = site
-        books.append({"name": name, "permille": permille})
+        books.append({"name": name, "permille": permille, "article": size is not None and size < ARTICLE_BYTES})
     return books
 
 

@@ -239,4 +239,3 @@ function tap(x, y) {
 
 $("prev").onclick = () => go(-1);
 $("next").onclick = () => go(1);
-$("close").onclick = () => window.webkit?.messageHandlers.close.postMessage("");
