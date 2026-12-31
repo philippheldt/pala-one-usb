@@ -46,7 +46,13 @@ final class PlanetWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.moveToActiveSpace]
-        p.contentView = web
+        let backdrop = Self.backdrop()
+        web.autoresizingMask = [.width, .height]
+        backdrop.autoresizingMask = [.width, .height]
+        let content = NSView(frame: NSRect(origin: .zero, size: Self.size))
+        content.addSubview(backdrop)
+        content.addSubview(web)
+        p.contentView = content
         if !p.setFrameUsingName("LeseplanetFenster"), let screen = NSScreen.main?.visibleFrame {
             p.setFrameOrigin(NSPoint(x: screen.maxX - Self.size.width - 10, y: screen.maxY - Self.size.height - 10))
         }
@@ -58,6 +64,22 @@ final class PlanetWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler
             self?.planet = json
             self?.update()
         }
+    }
+
+    /// Blurs what lies behind the planet and makes it a little lighter (darker in dark
+    /// mode), in a circle that fades out towards its edge.
+    private static func backdrop() -> NSView {
+        let view = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active   // also while another app is in front
+        view.maskImage = NSImage(size: size, flipped: false) { rect in
+            let centre = NSPoint(x: rect.midX, y: rect.midY + 6)   // the page draws the planet a little higher
+            NSGradient(colorsAndLocations: (.black, 0), (.black, 0.7), (.clear, 1))?
+                .draw(fromCenter: centre, radius: 0, toCenter: centre, radius: 112, options: [])
+            return true
+        }
+        return view
     }
 
     private static func pageFolder() -> URL? {

@@ -58,4 +58,38 @@ final class MainWindowTests: XCTestCase {
             try picture.write(to: URL(fileURLWithPath: path))
         }
     }
+
+    /// The planet in front of a window with text. Only a picture of the screen shows the
+    /// blur, so this one is for looking at: PALA_PLANET_PICTURE says where to keep it.
+    func testPlanetPicture() throws {
+        guard let path = ProcessInfo.processInfo.environment["PALA_PLANET_PICTURE"] else {
+            throw XCTSkip("PALA_PLANET_PICTURE not set")
+        }
+        let screen = try XCTUnwrap(NSScreen.main)
+        let text = Text(String(repeating: "Text hinter dem Leseplaneten, der ihn nicht stören soll. ", count: 60))
+            .padding().frame(width: 560, height: 420, alignment: .topLeading).background(Color.white)
+        let behind = NSWindow(contentRect: NSRect(x: screen.visibleFrame.maxX - 570, y: screen.visibleFrame.maxY - 430,
+                                                  width: 560, height: 420),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        behind.isReleasedWhenClosed = false
+        behind.contentView = NSHostingView(rootView: text)
+        behind.orderFrontRegardless()
+
+        let model = SyncModel()
+        model.planetJSON = """
+        {"worlds": [0], "last": 0, "finds": 0, "sites": [
+         {"title": "Der kleine Prinz", "permille": 1000, "building": 0, "stage": 5, "green": [3, 5, 0, 1], "damage": 0, "finds": [0]},
+         {"title": "Momo", "permille": 1000, "building": 22, "stage": 5, "green": [5, 0, 2, 0], "damage": 0, "finds": [7]},
+         {"title": "Faust", "permille": 640, "building": 4, "stage": 3, "green": [0, 2, null, 2], "damage": 0, "finds": []}]}
+        """
+        PlanetWindow.shared.show(model: model, automatic: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(5))
+
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-t", "jpg", path]
+        try capture.run()
+        capture.waitUntilExit()
+        behind.close()
+    }
 }

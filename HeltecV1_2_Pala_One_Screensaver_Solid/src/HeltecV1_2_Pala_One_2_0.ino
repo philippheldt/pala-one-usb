@@ -1482,10 +1482,16 @@ static void sortFolders() {
   }
 }
 
+// Books first, then articles, both by name.
+static bool bookComesBefore(const BookInfo& a, const BookInfo& b) {
+  const bool articleA = a.size < PLANET_MIN_BOOK_BYTES, articleB = b.size < PLANET_MIN_BOOK_BYTES;
+  return articleA != articleB ? articleB : strcmp(a.name, b.name) < 0;
+}
+
 static void sortBooks() {
   for (int i = 0; i < g_library.bookCount - 1; i++) {
     for (int j = i + 1; j < g_library.bookCount; j++) {
-      if (strcmp(g_library.books[j].name, g_library.books[i].name) < 0) {
+      if (bookComesBefore(g_library.books[j], g_library.books[i])) {
         BookInfo tmp = g_library.books[i];
         g_library.books[i] = g_library.books[j];
         g_library.books[j] = tmp;

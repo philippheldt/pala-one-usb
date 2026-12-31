@@ -30,10 +30,16 @@ jobs:
         working-directory: mac
         env:
           PALA_PICTURE: ${{ runner.temp }}/window.jpg
+          PALA_PLANET_PICTURE: ${{ runner.temp }}/planet.jpg
+          PALA_PLANET_DIR: ${{ runner.temp }}/planet
         run: |
+          planet/collect.sh "$PALA_PLANET_DIR"
           swift test
           echo "::group::Picture of the window (base64)"
           base64 -i "$PALA_PICTURE"
+          echo "::endgroup::"
+          echo "::group::Picture of the planet (base64)"
+          [ ! -f "$PALA_PLANET_PICTURE" ] || base64 -i "$PALA_PLANET_PICTURE"
           echo "::endgroup::"
 
       - name: Build app
