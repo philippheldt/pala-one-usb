@@ -614,6 +614,7 @@ static void drawBookmarksList();
 static void renderCurrentPage();
 static int drawSectionHeader(const char* title, bool bold);
 static int drawLegend(const char* text, int x, int baseline, bool draw = true);
+static int menuRows(int y, int& lineH, int wanted);
 static int planetUnits(const PlanetSite& site);
 static bool planetSiteNews(int i);
 static void clearPlanetFinds();
@@ -2888,9 +2889,7 @@ static void drawChapters() {
   if (g_chapters.selectedIndex < 0) g_chapters.selectedIndex = 0;
   if (g_chapters.selectedIndex >= g_chapters.count) g_chapters.selectedIndex = g_chapters.count - 1;
 
-  int visible = (SCREEN_H - y - BOT_PAD) / lineH;
-  if (visible < 2) visible = 2;
-  if (visible > 6) visible = 6;
+  int visible = menuRows(y, lineH, g_chapters.count);
 
   int top = g_chapters.selectedIndex - (visible / 2);
   if (top < 0) top = 0;
@@ -2974,6 +2973,19 @@ static int drawSectionHeader(const char* title, bool bold = true) {
 
   u8g2.setFont(MAIN_FONT);
   return contentTop;
+}
+
+// How many of the wanted rows fit below the header, y being the baseline of the
+// first one. If only a few pixels are missing for one more row, the rows move
+// closer together, but never closer than the font needs.
+static int menuRows(int y, int& lineH, int wanted) {
+  const int room = SCREEN_H - BOT_PAD + u8g2.getFontDescent() - y;
+  const int rows = room / lineH + 1;
+  if (rows >= wanted) return max(wanted, 1);
+  const int tight = room / rows;
+  if (tight < u8g2.getFontAscent() - u8g2.getFontDescent()) return rows;
+  lineH = tight;
+  return rows + 1;
 }
 
 // Button hints in the current font. "1x:" to "4x:" become dots, one per click,
@@ -3123,10 +3135,7 @@ static void drawLibrary() {
   int y = drawSectionHeader(g_library.booksFolderMode ? "Books" : g_library.appsMode ? "Apps" : "Library", true);
 
   int totalItems = g_library.entryCount;
-  // y is the baseline of the first row; only count rows that fit completely.
-  int visible = (SCREEN_H - BOT_PAD + descent - y) / lineH + 1;
-  if (visible < 3) visible = 3;
-  if (visible > 6) visible = 6;
+  int visible = menuRows(y, lineH, totalItems);
 
   int top = g_library.selectedItem - (visible / 2);
   if (top < 0) top = 0;
@@ -3207,12 +3216,15 @@ static void drawListScreen() {
   if (g_list.selectedIndex < 0) g_list.selectedIndex = 0;
   if (g_list.selectedIndex >= g_list.count) g_list.selectedIndex = g_list.count - 1;
 
-  int visibleRows = (SCREEN_H - y - BOT_PAD) / lineH;
-  if (visibleRows < 3) visibleRows = 3;
+  // A long selected item takes a second row
+  String sel1, sel2;
+  splitListLabelForDisplay(String(g_list.items[g_list.selectedIndex].text), SCREEN_W - UI_LIST_LEFT - MARGIN_X, sel1, sel2);
+  const int rowsNeeded = g_list.count + (sel2.length() > 0 ? 1 : 0);
+  int visibleRows = menuRows(y, lineH, rowsNeeded);
 
   int top = g_list.selectedIndex - 2;
+  if (top > rowsNeeded - visibleRows) top = rowsNeeded - visibleRows;
   if (top < 0) top = 0;
-  if (top > g_list.count - 1) top = max(0, g_list.count - 1);
 
   int rowsUsed = 0;
   for (int idx = top; idx < g_list.count; idx++) {
@@ -3274,6 +3286,7 @@ static void drawAbout() {
     "halten: bookmark"
   };
 
+  menuRows(y, lineH, 5);
   for (int i = 0; i < 5; i++) {
     u8g2.setFont(i == 0 ? BOLD_FONT : MAIN_FONT);
     drawLegend(rows[i].c_str(), MARGIN_X, y);
@@ -3383,9 +3396,7 @@ static void drawBookmarksBookSelect() {
   if (g_bookmarkUi.bookIndex < 0) g_bookmarkUi.bookIndex = 0;
   if (g_bookmarkUi.bookIndex >= g_library.bookCount) g_bookmarkUi.bookIndex = g_library.bookCount - 1;
 
-  int visible = (SCREEN_H - y - BOT_PAD) / lineH;
-  if (visible < 2) visible = 2;
-  if (visible > 6) visible = 6;
+  int visible = menuRows(y, lineH, g_library.bookCount);
 
   int top = g_bookmarkUi.bookIndex - (visible / 2);
   if (top < 0) top = 0;
@@ -3427,9 +3438,7 @@ static void drawBookmarksList() {
     return;
   }
 
-  int visible = (SCREEN_H - y - BOT_PAD) / lineH;
-  if (visible < 1) visible = 1;
-  if (visible > 5) visible = 5;
+  int visible = menuRows(y, lineH, g_bookmarkUi.count);
 
   int top = g_bookmarkUi.selectedIndex - (visible / 2);
   if (top < 0) top = 0;
