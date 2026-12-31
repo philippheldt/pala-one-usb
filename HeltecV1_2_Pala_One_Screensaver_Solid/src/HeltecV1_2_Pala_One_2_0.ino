@@ -3159,12 +3159,19 @@ static const uint8_t articleIconBitmap[] PROGMEM = {
   0xfe, 0x01,
 };
 
-static void drawBookIcon(int x, int yBaseline, int ascent, bool article) {
+static void drawBookIcon(int x, int yBaseline, int ascent, int lineH, bool article) {
   int yTop = yBaseline - ascent;
   if (yTop < 0) yTop = 0;
   int yB = yBaseline + 2;
   gfx.fillRect(0, yTop - 1, (uint16_t)(x + BOOK_ICON_W + 2), yB - (yTop - 1), 0);
-  gfx.drawXBitmap(x, yTop, article ? articleIconBitmap : bookIconBitmap, BOOK_ICON_W, 12, 1);
+  const uint8_t* icon = article ? articleIconBitmap : bookIconBitmap;
+  if (lineH > 12) {
+    gfx.drawXBitmap(x, yTop, icon, BOOK_ICON_W, 12, 1);
+  } else {
+    // Small font: without two rows in the middle, or the next line cuts off the bottom
+    gfx.drawXBitmap(x, yTop, icon, BOOK_ICON_W, 5, 1);
+    gfx.drawXBitmap(x, yTop + 5, icon + 7 * 2, BOOK_ICON_W, 5, 1);
+  }
 }
 
 static void drawLibrary() {
@@ -3233,7 +3240,7 @@ static void drawLibrary() {
     drawMenuBulletRow(y, label, isSelected, isSelected, g_library.entryDepths[idx], isSystem, scrollOffset, libraryTextLeadIn(idx));
 
     if (g_library.entryTypes[idx] == LIB_ENTRY_BOOK) {
-      drawBookIcon(UI_LIST_LEFT + (g_library.entryDepths[idx] * UI_DEPTH_INDENT), y, ascent,
+      drawBookIcon(UI_LIST_LEFT + (g_library.entryDepths[idx] * UI_DEPTH_INDENT), y, ascent, lineH,
                    g_library.books[g_library.entryRefs[idx]].size < PLANET_MIN_BOOK_BYTES);
     }
 
