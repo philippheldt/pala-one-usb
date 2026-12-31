@@ -14,6 +14,13 @@ struct PalaSyncApp: App {
             Image(systemName: model.menuIcon)
         }
         .menuBarExtraStyle(.menu)
+        .commands {
+            // The same menu again: next to a notch the symbol above may not be visible
+            CommandMenu("Pala") {
+                MenuContent(showsQuit: false)
+                    .environmentObject(model)
+            }
+        }
     }
 }
 
@@ -40,6 +47,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openPlanet()
         return false
     }
+
+    /// Closing the log window must not stop the automatic sync.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Right click on the Dock icon. macOS adds "Beenden" itself.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let model = SyncModel.shared
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ title: String, _ action: Selector?, enabled: Bool = true, on: Bool = false) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled && action != nil
+            item.state = on ? .on : .off
+            menu.addItem(item)
+        }
+        add(model.statusLine, nil)
+        if let summary = model.lastSummary { add(summary, nil) }
+        menu.addItem(.separator())
+        add("Leseplanet anzeigen", #selector(dockPlanet))
+        add("Jetzt synchronisieren", #selector(dockSync), enabled: !model.isSyncing)
+        add("Protokoll anzeigen", #selector(dockLog))
+        menu.addItem(.separator())
+        add("Sync-Ordner wählen …", #selector(dockFolder))
+        add("Automatisch beim Anstecken", #selector(dockAutoSync), on: model.autoSync)
+        add("Leseplanet beim Anstecken zeigen", #selector(dockShowPlanet), on: model.showPlanetOnConnect)
+        add("Beim Anmelden starten", #selector(dockLogin), on: model.launchAtLogin)
+        return menu
+    }
+
+    @objc private func dockPlanet() { openPlanet() }
+    @objc private func dockSync() { SyncModel.shared.startSync() }
+    @objc private func dockLog() { LogWindow.show(model: SyncModel.shared) }
+    @objc private func dockFolder() { SyncModel.shared.chooseFolder() }
+    @objc private func dockAutoSync() { SyncModel.shared.autoSync.toggle() }
+    @objc private func dockShowPlanet() { SyncModel.shared.showPlanetOnConnect.toggle() }
+    @objc private func dockLogin() { SyncModel.shared.setLaunchAtLogin(!SyncModel.shared.launchAtLogin) }
 
     private func openPlanet() {
         PlanetWindow.shared.show(model: SyncModel.shared, automatic: false)
@@ -73,6 +117,7 @@ enum LogWindow {
 
 struct MenuContent: View {
     @EnvironmentObject var model: SyncModel
+    var showsQuit = true
 
     var body: some View {
         Text(model.statusLine)
@@ -113,12 +158,14 @@ struct MenuContent: View {
             set: { model.setLaunchAtLogin($0) }
         ))
 
-        Divider()
+        if showsQuit {
+            Divider()
 
-        Button("Pala Sync beenden") {
-            NSApp.terminate(nil)
+            Button("Pala Sync beenden") {
+                NSApp.terminate(nil)
+            }
+            .keyboardShortcut("q")
         }
-        .keyboardShortcut("q")
     }
 }
 

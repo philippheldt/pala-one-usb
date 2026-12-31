@@ -29,6 +29,13 @@ cp "$BIN" "$APP/Contents/MacOS/PalaSync"
 sed "s/__BUILD__/${BUILD_NUMBER:-1}/" Info.plist > "$APP/Contents/Info.plist"
 cp -R "$OUT/py/pala-sync" "$APP/Contents/Resources/pala-sync"
 planet/collect.sh "$APP/Contents/Resources/planet"
+ICONS="$OUT/AppIcon.iconset"
+mkdir -p "$ICONS"
+for s in 16 32 128 256 512; do
+  sips -z $s $s AppIcon.png --out "$ICONS/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) AppIcon.png --out "$ICONS/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> Ad-hoc signing"
 # Sign every Mach-O inside the bundled Python first, then the app itself.

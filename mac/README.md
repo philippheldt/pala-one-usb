@@ -1,6 +1,6 @@
 # Pala Sync (Mac-App)
 
-Kleine Menüleisten-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchronisiert. Unter der Haube läuft dasselbe Python-Skript wie bisher (`tools/sync_books.py`). Es ist in die App eingebaut, du musst also kein Python installieren.
+Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchronisiert. Unter der Haube läuft dasselbe Python-Skript wie bisher (`tools/sync_books.py`). Es ist in die App eingebaut, du musst also kein Python installieren.
 
 ## Installation
 1. Bei GitHub unter **Actions → Mac App** den neuesten erfolgreichen Lauf öffnen und unten das Artefakt **Pala-Sync** laden. Das Artefakt ist eine ZIP-Datei, in der eine zweite ZIP liegt. Beide entpacken.
@@ -9,7 +9,8 @@ Kleine Menüleisten-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala O
    Alternativ im Terminal: `xattr -dr com.apple.quarantine "/Applications/Pala Sync.app"`
 
 ## Bedienung
-- Das Buch-Symbol in der Menüleiste zeigt den Status. Ein gefülltes Buch heißt: Pala ist verbunden.
+- **Im Dock**: Ein Klick auf den Planeten zeigt deinen Leseplaneten, ein Rechtsklick alle Funktionen. Dieselben stehen oben im Menü **Pala**, wenn die App aktiv ist.
+- Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
 - **Automatisch beim Anstecken**: Sobald der Pala per USB erkannt wird, startet der Sync.
 - **Jetzt synchronisieren** startet den Sync von Hand.
 - **Sync-Ordner wählen …**: Ist `~/pCloud Drive/books-articles` vorhanden, wird dieser Ordner automatisch genommen.

@@ -7,11 +7,11 @@
     <key>CFBundleIdentifier</key><string>de.philippheldt.palasync</string>
     <key>CFBundleName</key><string>Pala Sync</string>
     <key>CFBundleDisplayName</key><string>Pala Sync</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>__BUILD__</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
-    <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
