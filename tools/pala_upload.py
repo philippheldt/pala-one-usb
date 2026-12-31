@@ -331,7 +331,64 @@ def main():
         return upload_book(port, cmd)
 
 
-def upload_book(port, book):
+_TYPOGRAPHY = [("\u00a0", " "), ("…", "...")] + [(c, '"') for c in "«»\u0093\u0094\u0084“”„‟‹›"] + \
+              [(c, "'") for c in "\u0091\u0092\u0082‘’‚‛"] + [(c, "-") for c in "–—―"]
+
+
+def stored_text(data):
+    """What the reader makes of an uploaded text (normalizeTypography and
+    TextCompactor in the firmware)."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    for char, plain in _TYPOGRAPHY:
+        data = data.replace(char.encode(), plain.encode())
+    data = data.replace(b"\r", b"").replace(b"\t", b" ")
+    data = re.sub(rb" *\n[ \n]*", lambda m: b"\n" * min(2, m[0].count(b"\n")), data)
+    return re.sub(rb" +", b" ", data).strip(b" \n")
+
+
+def book_bytes(book):
+    """The text of a local book the way it is uploaded."""
+    if book.lower().endswith(".epub"):
+        return convert_epub_to_text(book)[0].encode("utf-8")
+    with open(book, "rb") as f:
+        return f.read()
+
+
+def fetch_sizes(port):
+    """{file name: bytes} of the books on the reader, None if its firmware can't replace books."""
+    def info(ser, fast):
+        ser.write(b"PALA:INFO\n")
+        ser.flush()
+        return read_until(ser, ("PALA:INFO:",), deadline=(6 if fast else 15))
+
+    def attempt(ser, fast):
+        ser.write(b"PALA:SIZES\n")
+        ser.flush()
+        found = []
+        deadline = time.time() + (15 if fast else 30)
+        while time.time() < deadline:
+            line = ser.readline().decode(errors="replace").strip()
+            if line.startswith("PALA:SIZE:"):
+                size, name = line[len("PALA:SIZE:"):].split(":", 1)
+                found.append((name, int(size)))
+            elif line.startswith("PALA:SIZEEND:"):
+                if len(found) != int(line[len("PALA:SIZEEND:"):]):
+                    return None
+                # The same name in two folders can't be told apart
+                names = [n for n, _ in found]
+                return {n: size for n, size in found if names.count(n) == 1}
+        return None
+
+    line = run_with_wake(port, info)
+    if not isinstance(line, str) or ";replace=1" not in line:
+        return None
+    sizes = run_with_wake(port, attempt)
+    return sizes if isinstance(sizes, dict) else None
+
+
+def upload_book(port, book, replace=None):
+    """replace: name of the book on the reader whose text is replaced."""
     if not os.path.isfile(book):
         print(f"File not found: {book}")
         return 2
@@ -365,10 +422,12 @@ def upload_book(port, book):
             os.unlink(tmp_path)
         return 2
 
+    if replace:
+        name = replace
     print(f"Uploading '{name}' ({size} bytes) to {port} ...")
 
     def attempt(ser, fast):
-        ser.write(f"PALA:UP:{name}:{size}\n".encode())
+        ser.write(f"PALA:{'REP' if replace else 'UP'}:{name}:{size}\n".encode())
         ser.flush()
 
         ok_line = read_until(ser, ("PALA:OK:", "PALA:ERR:"), deadline=(5 if fast else 180))

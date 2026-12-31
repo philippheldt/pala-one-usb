@@ -196,7 +196,7 @@ function show(next) {
   $("hint").replaceChildren();
   if (!planet.sites.length) {
     const span = document.createElement("span");
-    span.textContent = "Pala anstecken und lesen, dann wächst hier dein Planet";
+    span.textContent = "Lies auf dem Pala, dann wächst er";
     $("hint").append(span);
   }
   leaveTip();
@@ -217,21 +217,19 @@ function hover(x, y) {
   document.body.classList.add("near");
   if (!planet) return;
   const box = $("float").getBoundingClientRect();
-  const dx = x - box.left - 250, dy = y - box.top - 250, far = Math.hypot(dx, dy);
+  const scale = box.width / 500;   // back to the size of the pictures
+  const dx = (x - box.left) / scale - 250, dy = (y - box.top) / scale - 250, far = Math.hypot(dx, dy);
   const angle = Math.atan2(dx, -dy) * 180 / Math.PI - (turn.currentTime / TURN_MS * 360) % 360;
   const k = Math.round(((angle % 360) + 360) % 360 / 60) % PLOTS;
   const site = planet.sites[world * PLOTS + k];
   const off = Math.abs((((angle - k * 60) % 360) + 540) % 360 - 180);
   const top = site && DATA.buildings[site.building] ? 250 - DATA.buildings[site.building][2][Math.max(1, site.stage) - 1][1] : 160;
-  if (!site || far < 80 || far > Math.max(150, top + 10) || off > 26) return leaveTip();
+  if (!site || far < 80 || far > Math.max(180, top + 15) || off > 26) return leaveTip();
   turn.pause();
   const tip = $("tip"), percent = document.createElement("b");
   percent.textContent = site.permille >= 1000 ? "✓" : `${Math.floor(site.permille / 10)} %`;
   tip.replaceChildren(site.title || "Buch", percent);
   tip.classList.add("on");
-  // In the middle of the planet the title never covers a building
-  tip.style.left = "250px";
-  tip.style.top = `${box.top - $("stage").getBoundingClientRect().top + 250}px`;
 }
 
 function tap(x, y) {

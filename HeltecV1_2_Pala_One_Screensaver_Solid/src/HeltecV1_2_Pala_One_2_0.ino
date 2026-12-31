@@ -4997,7 +4997,8 @@ static void pollSerialUpload() {
           Serial.print(";free=");
           Serial.print((uint64_t)fsFreeBytesSafe());
           Serial.print(";total=");
-          Serial.println((uint64_t)fsTotalBytesSafe());
+          Serial.print((uint64_t)fsTotalBytesSafe());
+          Serial.println(";replace=1");   // knows PALA:SIZES and PALA:REP
           Serial.flush();
           break;
         }
@@ -5008,6 +5009,23 @@ static void pollSerialUpload() {
             Serial.println(lastPathComponent(String(g_library.books[i].path)));
           }
           Serial.print("PALA:LISTEND:");
+          Serial.println(g_library.bookCount);
+          Serial.flush();
+          break;
+        }
+        // Lets the PC notice books that were damaged by an older firmware
+        if (line.equalsIgnoreCase("PALA:SIZES")) {
+          loadBooks();
+          for (int i = 0; i < g_library.bookCount; i++) {
+            String path = String(g_library.books[i].path);
+            File bf = FS.open(path, "r");
+            Serial.print("PALA:SIZE:");
+            Serial.print(bf ? (uint32_t)bf.size() : 0);
+            Serial.print(":");
+            Serial.println(lastPathComponent(path));
+            if (bf) bf.close();
+          }
+          Serial.print("PALA:SIZEEND:");
           Serial.println(g_library.bookCount);
           Serial.flush();
           break;
@@ -5038,8 +5056,11 @@ static void pollSerialUpload() {
           executePendingDelete();
           break;
         }
-        if (!line.startsWith("PALA:UP:")) break;
-        String rest = line.substring(8);
+        // PALA:REP replaces the text of a book; reading position, bookmarks and
+        // building site stay.
+        const bool replace = line.startsWith("PALA:REP:");
+        if (!replace && !line.startsWith("PALA:UP:")) break;
+        String rest = line.substring(replace ? 9 : 8);
         int colon = rest.lastIndexOf(':');
         if (colon <= 0) continue;
         String name = rest.substring(0, colon);
@@ -5056,7 +5077,7 @@ static void pollSerialUpload() {
         }
 
         loadBooks();
-        if (g_library.bookCount >= MAX_BOOKS) {
+        if (!replace && g_library.bookCount >= MAX_BOOKS) {
           abortSerialUpload("Library full");
           break;
         }
@@ -5064,7 +5085,17 @@ static void pollSerialUpload() {
 
         g_serUp.finalName = sanitizeUploadedFilename(name);
         String upPath = "/books/" + g_serUp.finalName;
-        if (FS.exists(upPath)) {
+        if (replace) {
+          upPath = "";
+          for (int i = 0; i < g_library.bookCount && upPath.length() == 0; i++) {
+            String path = String(g_library.books[i].path);
+            if (lastPathComponent(path) == g_serUp.finalName) upPath = path;
+          }
+          if (upPath.length() == 0) {
+            abortSerialUpload("Not found");
+            break;
+          }
+        } else if (FS.exists(upPath)) {
           abortSerialUpload("Already exists");
           break;
         }
@@ -5073,7 +5104,7 @@ static void pollSerialUpload() {
           break;
         }
 
-        String tmpPath = "/books/" + g_serUp.finalName + ".tmp";
+        String tmpPath = upPath + ".tmp";
         if (FS.exists(tmpPath)) FS.remove(tmpPath);
         g_serUp.tmpFile = FS.open(tmpPath, "w");
         if (!g_serUp.tmpFile) {
@@ -5166,6 +5197,10 @@ static void pollSerialUpload() {
 
       String finalPath = g_serUp.tmpPath.substring(0, g_serUp.tmpPath.length() - 4);
       if (FS.exists(finalPath)) {
+        if (g_reader.currentBookPath == finalPath) {
+          if (mode == MODE_READER) saveProgressThrottled(true);
+          clearCurrentBookState();   // an open file can't be removed
+        }
         FS.remove(finalPath);
         String chapPath = chapterCachePathForBook(finalPath);
         if (FS.exists(chapPath)) FS.remove(chapPath);

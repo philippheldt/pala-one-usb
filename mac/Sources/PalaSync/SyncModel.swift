@@ -271,6 +271,8 @@ final class SyncModel: ObservableObject {
         case "uploading":
             currentStep = "Lade „\(Self.prettyName(name))“ hoch"
             progress = 0
+        case "repaired":
+            progress = nil
         case "uploaded":
             uploadedNames.append(Self.prettyName(name))
             progress = nil
@@ -363,6 +365,8 @@ final class SyncModel: ObservableObject {
         if up > 0 { parts.append(up == 1 ? "1 Buch hochgeladen" : "\(up) Bücher hochgeladen") }
         if read > 0 { parts.append(read == 1 ? "1 gelesenes entfernt" : "\(read) gelesene entfernt") }
         if removed > 0 { parts.append("\(removed) vom Pala gelöscht") }
+        let repaired = s["repaired"] ?? 0
+        if repaired > 0 { parts.append(repaired == 1 ? "1 Buch repariert" : "\(repaired) Bücher repariert") }
         if quotes > 0 { parts.append(quotes == 1 ? "1 neues Zitat" : "\(quotes) neue Zitate") }
         if failed > 0 { parts.append("\(failed) Upload(s) fehlgeschlagen") }
         return parts.isEmpty ? "alles aktuell" : parts.joined(separator: ", ")

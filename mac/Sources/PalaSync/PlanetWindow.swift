@@ -7,7 +7,7 @@ import WebKit
 final class PlanetWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let shared = PlanetWindow()
 
-    private static let size = NSSize(width: 600, height: 560)
+    private static let size = NSSize(width: 240, height: 236)
     private var panel: PlanetPanel?
     private var webView: PlanetWebView?
     private var subscription: AnyCancellable?
@@ -48,7 +48,7 @@ final class PlanetWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         p.collectionBehavior = [.moveToActiveSpace]
         p.contentView = web
         if !p.setFrameUsingName("LeseplanetFenster"), let screen = NSScreen.main?.visibleFrame {
-            p.setFrameOrigin(NSPoint(x: screen.maxX - Self.size.width - 10, y: screen.minY + 10))
+            p.setFrameOrigin(NSPoint(x: screen.maxX - Self.size.width - 10, y: screen.maxY - Self.size.height - 10))
         }
         p.setFrameAutosaveName("LeseplanetFenster")
 

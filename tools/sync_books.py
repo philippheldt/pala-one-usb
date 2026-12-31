@@ -24,7 +24,7 @@ LEGACY_STATE_FILES = [
 
 # Machine-readable progress for the Mac app (enabled with --events).
 EVENTS = False
-STATS = {"uploaded": 0, "upload_failed": 0, "deleted_local": 0, "deleted_pala": 0, "quotes": 0}
+STATS = {"uploaded": 0, "upload_failed": 0, "deleted_local": 0, "deleted_pala": 0, "quotes": 0, "repaired": 0}
 
 
 def emit(event, **data):
@@ -300,6 +300,54 @@ def truncate_txt_to_today(txt_path):
 
     return os.path.abspath(txt_path)
 
+def repair_books(port, local_files):
+    """Replaces books whose text on the Pala isn't what it should be.
+
+    Firmware before November 2026 lost the space at the end of some USB packets
+    ("neueBotschaft"). Such books are a little shorter than the original. Reading
+    position, bookmarks and building site stay.
+    """
+    sizes = pala_upload.fetch_sizes(port)
+    if sizes is None:
+        print("\n    (Beschädigte Bücher lassen sich erst mit der neuen Pala-Firmware reparieren)")
+        return
+    # What was repaired before isn't tried again and again
+    done_file = os.path.join(SOURCE_DIR, ".pala_repaired.json")
+    try:
+        with open(done_file, "r") as f:
+            done = dict(json.load(f))
+    except Exception:
+        done = {}
+
+    print("\n--- PRÜFE BÜCHER AUF FEHLENDE LEERZEICHEN ---")
+    for name, size in sizes.items():
+        key = simplify_name(name)
+        if key not in local_files or "bibelfuerheute" in key or "bibelheute" in key:
+            continue
+        path = local_files[key][0]
+        try:
+            wanted = len(pala_upload.stored_text(pala_upload.book_bytes(path)))
+        except Exception as e:
+            print(f"    {os.path.basename(path)} nicht lesbar: {e}")
+            continue
+        # A very different size is another book or edition, not damage
+        if size == wanted or done.get(key) == wanted or abs(size - wanted) > 64 + wanted // 50:
+            continue
+        print(f"--> Repariere: {name} ({size} statt {wanted} Bytes)")
+        emit("uploading", name=name)
+        if pala_upload.upload_book(port, path, replace=name) != 0:
+            print("    Reparatur nicht möglich, das alte Exemplar bleibt.")
+            continue
+        STATS["repaired"] += 1
+        emit("repaired", name=name)
+        done[key] = wanted
+        try:
+            with open(done_file, "w") as f:
+                json.dump(done, f)
+        except OSError as e:
+            print(f"Warnung: {e}")
+
+
 def send_planet(port):
     """Shows the reading planet in the Mac app. The sync never fails because of it."""
     if not EVENTS:
@@ -465,6 +513,7 @@ def run_sync(port=None):
         current_pala_state.add(simple_base)
 
     save_state(current_pala_state)
+    repair_books(port, {k: v for k, v in local_files.items() if v[0] not in processed_removals})
     if STATS["deleted_pala"] > 0:
         send_planet(port)   # building sites of unfinished books are gone
 
