@@ -12,11 +12,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ART = os.path.join(HERE, "feedbackplanet", "assets", "planet_assets")
 SIZE, SS = 1024, 2
 SCALE = 2.1               # source px -> icon px
-CENTRE = (512, 588)
+CENTRE = (512, 562)
 # picture and its angle on the planet, from back to front
-LAYERS = [("trees_front/tree/pi1", -31), ("trees_front/tree/ma4", 33), ("trees_front/tree/ei4", 72), ("trees_front/tree/pi2", -74),
-          ("buildings/rhr5", 0), ("planets/magr", 0),
-          ("trees_front/bush/ro1", -14)]
+LAYERS = [("trees_front/tree/ma1", 24), ("planets/magr", 0)]
 
 
 def crisp(path):
@@ -41,13 +39,7 @@ def crisp(path):
 
 def main():
     full = SIZE * SS
-    y = np.linspace(0, 1, full)[:, None, None]
-    sky = (np.array([[[150, 205, 226]]]) * (1 - y) + np.array([[[232, 243, 236]]]) * y).repeat(full, 1)
-    icon = Image.fromarray(sky.astype("uint8")).convert("RGBA")
-    d = ImageDraw.Draw(icon)
-    for x, sy, r in ((225, 255, 26), (805, 240, 34), (818, 800, 22)):
-        d.polygon([(SS * (x + dx * r), SS * (sy + dy * r)) for dx, dy in
-                   ((0, -1), (.24, -.24), (1, 0), (.24, .24), (0, 1), (-.24, .24), (-1, 0), (-.24, -.24))], fill="#ffd15e")
+    icon = Image.new("RGBA", (full, full), "#e4f0ea")
     planet = Image.new("RGBA", icon.size)
     for name, angle in LAYERS:
         pic = crisp(os.path.join(ART, name + ".png")).rotate(-angle, Image.BICUBIC)
