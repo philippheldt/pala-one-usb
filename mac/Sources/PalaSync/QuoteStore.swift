@@ -58,14 +58,14 @@ final class QuoteStore: ObservableObject {
     private static func fallbackTitle(_ url: URL) -> String {
         var name = url.deletingPathExtension().lastPathComponent
         if name.hasPrefix("Note_") { name = String(name.dropFirst(5)) }
-        return name.replacingOccurrences(of: "_", with: " ")
+        return name
     }
 
     private func load(_ url: URL) -> BookNotes? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let doc = NoteDocument.parse(String(decoding: data, as: UTF8.self))
         return BookNotes(url: url,
-                         title: doc.title ?? Self.fallbackTitle(url),
+                         title: SyncModel.prettyTitle(doc.title ?? Self.fallbackTitle(url)),
                          source: doc.source,
                          quotes: doc.quotes,
                          modified: Self.modDate(url))

@@ -391,7 +391,17 @@ final class SyncModel: ObservableObject {
         for ext in [".txt", ".epub", ".md"] where n.lowercased().hasSuffix(ext) {
             n = String(n.dropLast(ext.count))
         }
-        return n.replacingOccurrences(of: "_", with: " ")
+        return prettyTitle(n)
+    }
+
+    /// "_" and "-" inside a name stand for spaces, as on the Pala. A dash that already
+    /// has spaces around it separates title and subtitle and stays.
+    static func prettyTitle(_ name: String) -> String {
+        let c = Array(name)
+        return String(c.indices.map { i -> Character in
+            let joins = i > 0 && i + 1 < c.count && c[i - 1] != " " && c[i + 1] != " "
+            return c[i] == "_" || (c[i] == "-" && joins) ? " " : c[i]
+        })
     }
 
     static func timestamp() -> String {

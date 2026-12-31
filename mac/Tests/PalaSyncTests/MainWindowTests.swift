@@ -15,7 +15,13 @@ final class MainWindowTests: XCTestCase {
         XCTAssertEqual(books.map(\.percent), [76, 42, 8, nil, 0, 100, 55, 0])
         XCTAssertEqual(books.map(\.article), [false, false, false, false, false, false, true, true])
         XCTAssertEqual(books[1].title, "Der Steppenwolf")
+        XCTAssertEqual(books[7].title, "Social Media Slang - Unsere verrottete, sloppifizierte Welt")
         XCTAssertEqual(ShelfBook.parse(nil), [])
+    }
+
+    func testTitlesHaveSpaces() {
+        XCTAssertEqual(SyncModel.prettyName("Und-etliches-fiel-auf-den-Fels.txt"), "Und etliches fiel auf den Fels")
+        XCTAssertEqual(SyncModel.prettyTitle("Tech-CEOs - Die_Tech-Bros-"), "Tech CEOs - Die Tech Bros-")
     }
 
     /// Draws the window with example books. PALA_PICTURE: where to keep the picture.
