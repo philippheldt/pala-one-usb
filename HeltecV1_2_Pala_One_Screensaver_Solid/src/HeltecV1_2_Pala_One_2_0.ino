@@ -590,6 +590,7 @@ static void renamePlanetSite(const String& oldKey, const String& newKey, const S
 static bool planetInterrupt(bool atEnd);
 static bool planetPending();
 static bool planetUnfinished(const String& bookKey);
+static void setPlanetTitle(PlanetSite& site, const String& title);
 static void planetBookDeleted(const String& bookKey);
 static bool planetLockScreenOn();
 static bool planetCanExclude();
@@ -972,22 +973,32 @@ static String folderParent(const String& relPath) {
   return (slash < 0) ? String("") : relPath.substring(0, slash);
 }
 
+// File names as titles: "_" and "-" inside a name stand for spaces. A dash that
+// already has spaces around it separates title and subtitle and stays.
+static String prettyTitle(const String& name) {
+  String out;
+  out.reserve(name.length());
+  for (int i = 0; i < (int)name.length(); i++) {
+    const bool joins = i > 0 && i + 1 < (int)name.length() && name[i - 1] != ' ' && name[i + 1] != ' ';
+    out += name[i] == '_' || (name[i] == '-' && joins) ? ' ' : name[i];
+  }
+  return out;
+}
+
 static String prettyRelativeLabel(const String& relPath) {
   String out;
   out.reserve(relPath.length() + 8);
   for (size_t i = 0; i < relPath.length(); i++) {
     char c = relPath[i];
-    if (c == '_') out += ' ';
-    else if (c == '/') out += " / ";
+    if (c == '/') out += " / ";
     else out += c;
   }
-  return stripTxtExt(out);
+  return prettyTitle(stripTxtExt(out));
 }
 
 static String folderLeafLabel(const String& relPath) {
   String leaf = lastPathComponent(relPath);
-  leaf.replace('_', ' ');
-  return leaf;
+  return prettyTitle(leaf);
 }
 
 static bool isFolderExpanded(int idx) {
@@ -1028,8 +1039,7 @@ static bool areFolderAncestorsExpanded(const String& relPath) {
 
 static String bookLeafLabel(int idx) {
   String leaf = stripTxtExt(lastPathComponent(String(g_library.books[idx].path)));
-  leaf.replace('_', ' ');
-  return leaf;
+  return prettyTitle(leaf);
 }
 
 static bool isAllowedFolderByte(uint8_t c) {
@@ -4810,8 +4820,7 @@ static bool runChoiceDialog(const char* title, const String& item, const char* h
 
 static String bookDisplayName(const String& path) {
   String leaf = stripTxtExt(lastPathComponent(path));
-  leaf.replace('_', ' ');
-  return leaf;
+  return prettyTitle(leaf);
 }
 
 static void drawUploading(const String& name) {
@@ -6200,6 +6209,7 @@ static void loadPlanet() {
     PlanetSite& site = g_planet.sites[i];
     if (v1) site.damage = site.repair = site.repaired = site.reserved = 0;
     site.title[sizeof(site.title) - 1] = 0;
+    setPlanetTitle(site, prettyTitle(site.title));   // sites from before hyphens became spaces
     site.damage = min(site.damage, (uint8_t)PLANET_MAX_DAMAGE);
     site.permille = min(site.permille, (uint16_t)1000);
     if (site.building >= PLANET_BUILDINGS) site.building = PLANET_OPEN;
