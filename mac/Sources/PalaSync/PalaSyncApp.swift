@@ -3,7 +3,8 @@ import AppKit
 
 @main
 struct PalaSyncApp: App {
-    @StateObject private var model = SyncModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @ObservedObject private var model = SyncModel.shared
 
     var body: some Scene {
         MenuBarExtra {
@@ -13,6 +14,36 @@ struct PalaSyncApp: App {
             Image(systemName: model.menuIcon)
         }
         .menuBarExtraStyle(.menu)
+    }
+}
+
+/// Shows the planet when the app is opened and while the Pala is plugged in.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let model = SyncModel.shared
+        model.onConnectionChange = { connected in
+            if connected {
+                if model.showPlanetOnConnect { PlanetWindow.shared.show(model: model, automatic: true) }
+            } else {
+                PlanetWindow.shared.hideIfAutomatic()
+            }
+        }
+        // Stay quiet when macOS starts the app at login
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = event?.eventID == AEEventID(kAEOpenApplication) &&
+            event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        if !atLogin { openPlanet() }
+    }
+
+    /// The app is opened again while it is running.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openPlanet()
+        return false
+    }
+
+    private func openPlanet() {
+        PlanetWindow.shared.show(model: SyncModel.shared, automatic: false)
+        SyncModel.shared.fetchPlanet()
     }
 }
 
@@ -57,6 +88,12 @@ struct MenuContent: View {
         .keyboardShortcut("s")
         .disabled(model.isSyncing)
 
+        Button("Leseplanet anzeigen") {
+            PlanetWindow.shared.show(model: model, automatic: false)
+            model.fetchPlanet()
+        }
+        .keyboardShortcut("p")
+
         Button("Protokoll anzeigen") {
             LogWindow.show(model: model)
         }
@@ -70,6 +107,7 @@ struct MenuContent: View {
             model.chooseFolder()
         }
         Toggle("Automatisch beim Anstecken", isOn: $model.autoSync)
+        Toggle("Leseplanet beim Anstecken zeigen", isOn: $model.showPlanetOnConnect)
         Toggle("Beim Anmelden starten", isOn: Binding(
             get: { model.launchAtLogin },
             set: { model.setLaunchAtLogin($0) }

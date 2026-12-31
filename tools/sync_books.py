@@ -7,6 +7,7 @@ import json
 import tempfile
 import argparse
 from datetime import datetime
+import pala_planet
 import pala_upload
 
 DEFAULT_SOURCE_DIR = os.path.expanduser("~/pCloud Drive/books-articles")
@@ -28,7 +29,7 @@ STATS = {"uploaded": 0, "upload_failed": 0, "deleted_local": 0, "deleted_pala": 
 
 def emit(event, **data):
     if EVENTS:
-        print("@@PALA " + json.dumps(dict(event=event, **data), ensure_ascii=False), flush=True)
+        print("@@PALA " + json.dumps(dict(event=event, **data), ensure_ascii=True), flush=True)
 
 
 def configure(source_dir):
@@ -299,6 +300,26 @@ def truncate_txt_to_today(txt_path):
 
     return os.path.abspath(txt_path)
 
+def send_planet(port):
+    """Shows the reading planet in the Mac app. The sync never fails because of it."""
+    if not EVENTS:
+        return
+    planet = pala_planet.read_planet(port)
+    if planet:
+        emit("planet", planet=planet)
+
+
+def run_planet(port=None):
+    port = port or pala_upload.find_port()
+    if not port:
+        emit("error", message="Kein Pala über USB gefunden.")
+        return 1
+    emit("step", name="Leseplanet abholen")
+    send_planet(port)
+    emit("done", **STATS)
+    return 0
+
+
 def run_sync(port=None):
     if not os.path.isdir(SOURCE_DIR):
         print(f"Sync-Ordner nicht gefunden: {SOURCE_DIR}")
@@ -329,6 +350,9 @@ def run_sync(port=None):
     for b in pala_books:
         pala_simple_set.add(simplify_name(b))
         pala_simple_set.add(simplify_name(os.path.basename(b)))
+
+    emit("step", name="Leseplanet abholen")
+    send_planet(port)
 
     previous_pala_state = load_state()
 
@@ -441,6 +465,8 @@ def run_sync(port=None):
         current_pala_state.add(simple_base)
 
     save_state(current_pala_state)
+    if STATS["deleted_pala"] > 0:
+        send_planet(port)   # building sites of unfinished books are gone
 
     print("\nSpiegelung erfolgreich beendet!")
     emit("done", **STATS)
@@ -453,6 +479,7 @@ def main():
     parser.add_argument("--source", default=DEFAULT_SOURCE_DIR, help="Sync-Ordner (Standard: ~/pCloud Drive/books-articles)")
     parser.add_argument("--port", help="Serieller Port (Standard: automatisch)")
     parser.add_argument("--events", action="store_true", help="Maschinenlesbare Fortschrittszeilen ausgeben (für die Mac-App)")
+    parser.add_argument("--planet", action="store_true", help="Nur den Leseplaneten abholen, nichts synchronisieren (für die Mac-App)")
     args = parser.parse_args()
 
     try:
@@ -463,7 +490,7 @@ def main():
     EVENTS = args.events
     configure(args.source)
     try:
-        return run_sync(args.port)
+        return run_planet(args.port) if args.planet else run_sync(args.port)
     except Exception as e:
         print(f"Fehler: {e}")
         emit("error", message=str(e))

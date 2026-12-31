@@ -15,10 +15,17 @@ Kleine Menüleisten-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala O
 - **Sync-Ordner wählen …**: Ist `~/pCloud Drive/books-articles` vorhanden, wird dieser Ordner automatisch genommen.
 - **Protokoll anzeigen**: Fortschritt und vollständige Ausgabe. Das Protokoll liegt zusätzlich unter `~/Library/Logs/PalaSync.log`.
 
+## Leseplanet
+Beim Öffnen der App und solange der Pala angesteckt ist, schwebt dein Leseplanet auf dem Schreibtisch, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet). Er zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Ohne Pala siehst du den zuletzt abgeholten Stand.
+- Maus auf ein Gebäude: Buchtitel und Lesefortschritt
+- Ziehen verschiebt den Planeten, × oder Esc schließt ihn. Bei mehreren Welten blättern die Pfeile unten.
+- **Leseplanet anzeigen** öffnet ihn wieder, **Leseplanet beim Anstecken zeigen** schaltet das automatische Öffnen aus. Startet die App beim Anmelden, bleibt er zu.
+
 Der Sync-Status (`.pala_state.json`) liegt im Sync-Ordner. Dadurch sehen alle Macs denselben Stand. Den alten Status aus `tools/` übernimmt der Sync beim ersten Mal automatisch.
 
 ## Selbst bauen (optional)
 ```bash
+git submodule update --init   # Bilder für den Leseplaneten
 python3 -m pip install pyinstaller pyserial
 ./mac/build_app.sh        # -> mac/build/Pala-Sync.zip
 ```

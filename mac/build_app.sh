@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds "Pala Sync.app" (SwiftUI menu bar app + bundled Python sync).
 # Requires: macOS 13+, Xcode command line tools, python3 with
-#           pyinstaller and pyserial installed.
+#           pyinstaller and pyserial installed, and the submodule with the
+#           pictures of the planet (git submodule update --init).
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
@@ -27,6 +28,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PalaSync"
 sed "s/__BUILD__/${BUILD_NUMBER:-1}/" Info.plist > "$APP/Contents/Info.plist"
 cp -R "$OUT/py/pala-sync" "$APP/Contents/Resources/pala-sync"
+planet/collect.sh "$APP/Contents/Resources/planet"
 
 echo "==> Ad-hoc signing"
 # Sign every Mach-O inside the bundled Python first, then the app itself.

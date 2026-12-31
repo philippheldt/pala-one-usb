@@ -7,6 +7,8 @@ import UserNotifications
 /// with PyInstaller) and watches /dev for the Pala's USB serial port.
 /// All published state is changed on the main queue.
 final class SyncModel: ObservableObject {
+    static let shared = SyncModel()
+
     @Published var sourceFolder: URL?
     @Published var isSyncing = false
     @Published var deviceConnected = false
@@ -19,16 +21,27 @@ final class SyncModel: ObservableObject {
         didSet { UserDefaults.standard.set(autoSync, forKey: Keys.autoSync) }
     }
     @Published var launchAtLogin: Bool
+    /// Reading planet as JSON, as last seen on the Pala.
+    @Published var planetJSON: String?
+    @Published var showPlanetOnConnect: Bool {
+        didSet { UserDefaults.standard.set(showPlanetOnConnect, forKey: Keys.showPlanet) }
+    }
+    /// Called when the Pala is plugged in (true) or unplugged (false).
+    var onConnectionChange: ((Bool) -> Void)?
 
     private enum Keys {
         static let folder = "sourceFolder"
         static let autoSync = "autoSync"
         static let summary = "lastSummary"
         static let failed = "lastFailed"
+        static let planet = "planet"
+        static let showPlanet = "showPlanetOnConnect"
     }
 
     private var monitorTimer: Timer?
     private var process: Process?
+    /// Only the planet is being fetched: no summary, no notification.
+    private var planetOnly = false
     private var outputPipe: Pipe?
     private var lineBuffer = ""
     private var doneStats: [String: Int]?
@@ -43,9 +56,11 @@ final class SyncModel: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        d.register(defaults: [Keys.autoSync: true])
+        d.register(defaults: [Keys.autoSync: true, Keys.showPlanet: true])
         autoSync = d.bool(forKey: Keys.autoSync)
         launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        planetJSON = d.string(forKey: Keys.planet)
+        showPlanetOnConnect = d.bool(forKey: Keys.showPlanet)
         lastSummary = d.string(forKey: Keys.summary)
         lastFailed = d.bool(forKey: Keys.failed)
 
@@ -96,11 +111,15 @@ final class SyncModel: ObservableObject {
         let connected = !Self.serialPorts().isEmpty
         guard connected != deviceConnected else { return }
         deviceConnected = connected
-        if connected && autoSync && !isSyncing && sourceFolder != nil {
-            // Give the USB serial driver a moment before talking to the Pala.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                guard let self, self.deviceConnected else { return }
-                self.startSync()
+        onConnectionChange?(connected)
+        guard connected, !isSyncing else { return }
+        // Give the USB serial driver a moment before talking to the Pala.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.deviceConnected else { return }
+            if self.autoSync && self.sourceFolder != nil {
+                self.startSync()   // brings the planet along
+            } else if self.showPlanetOnConnect {
+                self.fetchPlanet()
             }
         }
     }
@@ -160,6 +179,20 @@ final class SyncModel: ObservableObject {
             finishWithError("Das Sync-Programm fehlt in der App.")
             return
         }
+        planetOnly = false
+        logText = ""
+        appendLog("=== Sync gestartet \(Self.timestamp()) – \(folder.path) ===")
+        run(command, arguments: ["--source", folder.path, "--events"])
+    }
+
+    /// Reads just the planet; nothing is synced or deleted.
+    func fetchPlanet() {
+        guard !isSyncing, deviceConnected, let command = syncCommand() else { return }
+        planetOnly = true
+        run(command, arguments: ["--planet", "--events"])
+    }
+
+    private func run(_ command: (URL, [String]), arguments: [String]) {
         let (exe, prefixArgs) = command
 
         isSyncing = true
@@ -169,12 +202,10 @@ final class SyncModel: ObservableObject {
         errorMessage = nil
         uploadedNames = []
         lineBuffer = ""
-        logText = ""
-        appendLog("=== Sync gestartet \(Self.timestamp()) – \(folder.path) ===")
 
         let p = Process()
         p.executableURL = exe
-        p.arguments = prefixArgs + ["--source", folder.path, "--events"]
+        p.arguments = prefixArgs + arguments
         var env = ProcessInfo.processInfo.environment
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
@@ -201,6 +232,7 @@ final class SyncModel: ObservableObject {
         } catch {
             pipe.fileHandleForReading.readabilityHandler = nil
             isSyncing = false
+            if planetOnly { return }
             finishWithError("Sync konnte nicht gestartet werden: \(error.localizedDescription)")
         }
     }
@@ -246,6 +278,12 @@ final class SyncModel: ObservableObject {
             currentStep = "Gelesen: \(Self.prettyName(name))"
         case "deleted_pala":
             currentStep = "Vom Pala entfernt: \(Self.prettyName(name))"
+        case "planet":
+            guard let planet = obj["planet"],
+                  let data = try? JSONSerialization.data(withJSONObject: planet, options: [.sortedKeys]) else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            planetJSON = text
+            UserDefaults.standard.set(text, forKey: Keys.planet)
         case "error":
             errorMessage = obj["message"] as? String ?? "Unbekannter Fehler"
         case "done":
@@ -269,6 +307,7 @@ final class SyncModel: ObservableObject {
         isSyncing = false
         currentStep = ""
         progress = nil
+        if planetOnly { return }
 
         if let stats = doneStats, code == 0 {
             let summary = Self.summaryText(stats)
