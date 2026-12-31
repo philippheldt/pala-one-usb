@@ -142,7 +142,7 @@ enum LibraryEntryType {
 
 struct BookInfo {
   char name[80];
-  char path[96];
+  char path[256];   // a cut off path can't be opened or deleted
   size_t size;
   char folder[64];
 };
@@ -1494,8 +1494,8 @@ static void scanBooksRecursive(const String& absDir, const String& relDir) {
       String relFile = relDir.length() ? (relDir + "/" + leaf) : leaf;
       BookInfo& b = g_library.books[g_library.bookCount];
 
-      strncpy(b.path, absPath.c_str(), 95);
-      b.path[95] = '\0';
+      strncpy(b.path, absPath.c_str(), sizeof(b.path) - 1);
+      b.path[sizeof(b.path) - 1] = '\0';
       strncpy(b.folder, relDir.c_str(), 63);
       b.folder[63] = '\0';
 

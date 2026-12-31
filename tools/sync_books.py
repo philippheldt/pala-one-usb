@@ -402,6 +402,13 @@ def run_sync(port=None):
     emit("step", name="Leseplanet abholen")
     send_planet(port)
 
+    # Older firmware cuts off long names. Such a book is still on the Pala: without
+    # this it would look "read" and its original would be deleted from pCloud.
+    cut_names = [simplify_name(b) for b in pala_books if not b.lower().endswith(".txt")]
+
+    def on_pala(simple_name):
+        return simple_name in pala_simple_set or any(c and simple_name.startswith(c) for c in cut_names)
+
     previous_pala_state = load_state()
 
     # 2. Lokale pCloud-Dateien scannen
@@ -440,7 +447,7 @@ def run_sync(port=None):
         if "bibelfuerheute" in simple_name or "bibelheute" in simple_name:
             continue
 
-        if simple_name in previous_pala_state and simple_name not in pala_simple_set:
+        if simple_name in previous_pala_state and not on_pala(simple_name):
             print(f"--> Fertig gelesen! Lösche lokal aus pCloud: {os.path.basename(filepath)}")
             try:
                 if os.path.exists(filepath):
@@ -455,6 +462,10 @@ def run_sync(port=None):
     print("\n--- PRÜFE AUF VOM MAC GELÖSCHTE BÜCHER ---")
     for remote_file in pala_books:
         if remote_file.endswith("zitate_log.txt") or remote_file.endswith(".zitate_log.txt"):
+            continue
+
+        if not remote_file.lower().endswith(".txt"):
+            print(f"    Name zu lang für die Firmware auf dem Pala, bleibt unverändert: {remote_file}")
             continue
 
         simple_remote = simplify_name(remote_file)
@@ -497,7 +508,7 @@ def run_sync(port=None):
             pala_upload.upload_book(port, upload_src)
 
         else:
-            if simple_full not in pala_simple_set and simple_base not in pala_simple_set:
+            if not on_pala(simple_full) and not on_pala(simple_base):
                 print(f"--> Übertrage neu auf Pala: {os.path.basename(local_path)}")
                 emit("uploading", name=os.path.basename(local_path))
                 if pala_upload.upload_book(port, local_path) == 0:

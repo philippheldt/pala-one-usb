@@ -32,7 +32,9 @@ except ImportError:
     sys.exit(2)
 
 BAUD = 115200
-CHUNK = 256
+# The reader takes 120 bytes at a time and can hold 128 more while it writes to
+# its flash. Larger blocks lose their end then and have to be sent again.
+CHUNK = 240
 
 
 # ---------------------------------------------------------------------------
