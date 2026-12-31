@@ -91,7 +91,7 @@ struct MainView: View {
             QuotesView(selection: $selection, search: $search)
             settings
         }
-        .frame(minWidth: 900, minHeight: 620)
+        .frame(minWidth: 820, minHeight: 540)
         .background(Look.page)
         .foregroundStyle(Look.text)
         .tint(Look.ground)
@@ -101,14 +101,13 @@ struct MainView: View {
         HStack(spacing: 10) {
             Circle()
                 .fill(model.lastFailed ? Look.red : model.deviceConnected ? Look.green : Color(hex: 0xcfd8d4))
-                .frame(width: 12, height: 12)
-                .padding(.trailing, 4)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.statusLine).font(Look.font(16, .bold)).foregroundStyle(Look.leaf).lineLimit(1)
+                .frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.statusLine).font(Look.font(13, .semibold)).lineLimit(1)
                 if model.isSyncing {
-                    LookBar(value: model.progress ?? 0).frame(width: 280, height: 8).padding(.vertical, 4)
+                    LookBar(value: model.progress ?? 0).frame(width: 220, height: 5).padding(.vertical, 5)
                 } else if let summary = model.lastSummary {
-                    Text(summary).font(Look.font(12, .regular)).foregroundStyle(Look.quiet).lineLimit(1)
+                    Text(summary).font(Look.font(11, .regular)).foregroundStyle(Look.quiet).lineLimit(1)
                 }
             }
             Spacer()
@@ -118,13 +117,13 @@ struct MainView: View {
                 .disabled(model.isSyncing)
         }
         .buttonStyle(LookButton())
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
         .background(Color.white)
     }
 
     private var settings: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 18) {
             Toggle("Automatisch beim Anstecken", isOn: $model.autoSync)
             Toggle("Fenster beim Anstecken öffnen", isOn: $model.showOnConnect)
             Toggle("Beim Anmelden starten", isOn: Binding(
@@ -133,15 +132,17 @@ struct MainView: View {
             ))
             Spacer()
             Button { model.chooseFolder() } label: {
-                Label(model.sourceFolder?.lastPathComponent ?? "Ordner wählen …", systemImage: "folder.fill")
+                Label(model.sourceFolder?.lastPathComponent ?? "Ordner wählen …", systemImage: "folder")
             }
             .buttonStyle(LookButton())
             .help(model.sourceFolder?.path ?? "Sync-Ordner wählen")
         }
-        .toggleStyle(LookSwitch())
+        .toggleStyle(.checkbox)
+        .controlSize(.small)
+        .font(Look.font(11, .regular))
         .lineLimit(1)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 6)
         .background(Color.white)
     }
 }
@@ -156,21 +157,21 @@ struct ShelfView: View {
         Group {
             if books.isEmpty {
                 Text("Deine Bücher erscheinen hier, sobald der Pala angesteckt ist.")
-                    .font(Look.font(14))
-                    .foregroundStyle(Look.leaf)
+                    .font(Look.font(12.5, .regular))
+                    .foregroundStyle(Look.quiet)
                     .frame(maxWidth: .infinity)
                     .frame(height: PlanetView.size.height)
             } else {
                 ScrollView(.horizontal) {
-                    HStack(alignment: .bottom, spacing: 16) {
+                    HStack(alignment: .bottom, spacing: 12) {
                         group(books.filter { !$0.article })
                         if books.contains(where: \.article) && books.contains(where: { !$0.article }) {
-                            Spacer().frame(width: 16)
+                            Spacer().frame(width: 12)
                         }
                         group(books.filter(\.article))
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 20)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
                     .padding(.bottom, 8)
                 }
             }
@@ -190,10 +191,10 @@ struct ShelfView: View {
     }
 }
 
-/// Drawn like the buildings on the planet: plain colours with a thick outline in a
-/// darker tone of the same colour.
+/// Drawn like the buildings on the planet: plain colours with an outline in a darker
+/// tone of the same colour.
 struct BookCover: View {
-    static let captionHeight: CGFloat = 38
+    static let captionHeight: CGFloat = 26
     let book: ShelfBook
     let quotes: Int
 
@@ -217,8 +218,8 @@ struct BookCover: View {
         VStack(spacing: 0) {
             if book.article { sheet } else { cover }
             ZStack { caption }   // keeps its height when there's nothing to say
-                .padding(.top, 5)
-                .frame(width: 100, height: Self.captionHeight)
+                .padding(.top, 3)
+                .frame(width: 80, height: Self.captionHeight)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -226,43 +227,43 @@ struct BookCover: View {
     }
 
     private var cover: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 1.5) {
             Text(book.title)
-                .font(Look.font(10.5, .semibold))
+                .font(Look.font(9, .semibold))
                 .foregroundStyle(paint.text)
                 .multilineTextAlignment(.leading)
                 .lineLimit(6)
-                .padding(.leading, 16)
-                .padding(.trailing, 4)
-                .padding(.top, 8)
+                .padding(.leading, 10)
+                .padding(.trailing, 2)
+                .padding(.top, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(paint.fill)
-                .overlay(alignment: .leading) { paint.line.opacity(0.45).frame(width: 9) }
+                .overlay(alignment: .leading) { paint.line.opacity(0.45).frame(width: 5) }
                 .overlay(alignment: .bottomTrailing) { count(paint.text) }
             // The pages below the cover
-            Color(hex: 0xfaf3e2).frame(height: 7).padding(.leading, 6)
+            Color(hex: 0xfaf3e2).frame(height: 4).padding(.leading, 4)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .padding(4)
-        .background(RoundedRectangle(cornerRadius: 9).fill(paint.line))
-        .frame(width: 100, height: 134)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .padding(1.5)
+        .background(RoundedRectangle(cornerRadius: 4.5).fill(paint.line))
+        .frame(width: 80, height: 108)
     }
 
     private var sheet: some View {
         Text(book.title)
-            .font(Look.font(10, .semibold))
+            .font(Look.font(8.5, .semibold))
             .foregroundStyle(Color(hex: 0x394447))
             .multilineTextAlignment(.leading)
             .lineLimit(5)
-            .padding(.leading, 11)
-            .padding(.trailing, 7)
-            .padding(.top, 21)
-            .frame(width: 88, height: 116, alignment: .topLeading)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
+            .padding(.top, 16)
+            .frame(width: 74, height: 96, alignment: .topLeading)
             .background {
                 Sheet().fill(.white)
-                Sheet().stroke(Color(hex: 0x5e7f8f), style: StrokeStyle(lineWidth: 4, lineJoin: .round))
+                Sheet().stroke(Color(hex: 0x5e7f8f), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
                 Sheet(corner: true).fill(Color(hex: 0xc6e3f1))
-                Sheet(corner: true).stroke(Color(hex: 0x5e7f8f), style: StrokeStyle(lineWidth: 4, lineJoin: .round))
+                Sheet(corner: true).stroke(Color(hex: 0x5e7f8f), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
             }
             .overlay(alignment: .bottomTrailing) { count(Color(hex: 0x5e7f8f)) }
     }
@@ -271,22 +272,22 @@ struct BookCover: View {
     private func count(_ color: Color) -> some View {
         if quotes > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Image(systemName: "quote.opening").font(.system(size: 9, weight: .bold))
-                Text("\(quotes)").font(Look.number(13))
+                Image(systemName: "quote.opening").font(.system(size: 7, weight: .bold))
+                Text("\(quotes)").font(Look.font(9, .semibold))
             }
             .foregroundStyle(color)
-            .padding(7)
+            .padding(5)
         }
     }
 
     @ViewBuilder
     private var caption: some View {
         if book.finished {
-            Image(systemName: "star.fill").font(.system(size: 14)).foregroundStyle(Color(hex: 0xf1990e))
+            Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Color(hex: 0xf1990e))
         } else if let percent = book.percent {
-            HStack(spacing: 6) {
-                LookBar(value: Double(percent) / 100, track: Look.mint, fill: Look.ground).frame(width: 50, height: 8)
-                Text("\(percent) %").font(Look.number(13)).foregroundStyle(Look.leaf).fixedSize().offset(y: 1)
+            HStack(spacing: 5) {
+                LookBar(value: Double(percent) / 100, track: Look.mint, fill: Look.ground).frame(width: 38, height: 4)
+                Text("\(percent) %").font(Look.font(9.5)).foregroundStyle(Look.quiet).fixedSize()
             }
         }
     }
@@ -297,7 +298,7 @@ private struct Sheet: Shape {
     var corner = false
 
     func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: 2, dy: 2), fold: CGFloat = 17
+        let r = rect.insetBy(dx: 0.75, dy: 0.75), fold: CGFloat = 13
         return Path { p in
             if corner {
                 p.addLines([CGPoint(x: r.maxX - fold, y: r.minY), CGPoint(x: r.maxX - fold, y: r.minY + fold), CGPoint(x: r.maxX, y: r.minY + fold)])

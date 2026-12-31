@@ -4,7 +4,7 @@ import WebKit
 /// The reading planet, on a transparent background. The picture itself is the page
 /// in mac/planet.
 struct PlanetView: NSViewRepresentable {
-    static let size = CGSize(width: 240, height: 236)
+    static let size = CGSize(width: 200, height: 186)
     /// Reading planet as JSON, as last seen on the Pala.
     let planet: String?
 

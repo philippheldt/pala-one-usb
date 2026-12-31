@@ -45,7 +45,6 @@ final class MainWindowTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PALA_FONTS_DIR"] != nil {
             XCTAssertTrue(Look.fontsRegistered)
             XCTAssertNotNil(NSFont(name: "Poppins-SemiBold", size: 12))
-            XCTAssertNotNil(NSFont(name: "LuckiestGuy-Regular", size: 12))
         }
         let model = SyncModel()
         model.books = ShelfBook.parse(json)

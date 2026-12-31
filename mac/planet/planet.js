@@ -228,7 +228,9 @@ function hover(x, y) {
   turn.pause();
   const tip = $("tip"), percent = document.createElement("b");
   percent.textContent = site.permille >= 1000 ? "✓" : `${Math.floor(site.permille / 10)} %`;
-  tip.replaceChildren(site.title || "Buch", percent);
+  const title = document.createElement("span");
+  title.textContent = site.title || "Buch";
+  tip.replaceChildren(title, percent);
   tip.classList.add("on");
 }
 
