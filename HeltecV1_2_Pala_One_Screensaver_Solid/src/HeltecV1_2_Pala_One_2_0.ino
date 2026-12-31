@@ -57,7 +57,9 @@ static const uint32_t STATS_MIN_ESTIMATE_S = 180;
 static const int PIG_GOAL = 100;
 static const uint32_t PIG_PALA_DELAY_MS = 1800;
 static const char* PLANET_FILE = "/planet.bin";
-static const uint32_t PLANET_MIN_BOOK_BYTES = 60000;   // shorter texts (articles) get no building site
+// Shorter texts are articles: a sheet in the list, no building site on the planet.
+// The Mac app has the same limit (ARTICLE_BYTES in tools/sync_books.py).
+static const uint32_t PLANET_MIN_BOOK_BYTES = 60000;
 static const uint32_t PLANET_MIN_READ_BYTES = 2000;    // read this much before the site opens
 static const int PLANET_MAX_SITES = 100;
 static const int PLANET_WORLD_SITES = 6;        // books per world, then the next one opens
@@ -3142,12 +3144,27 @@ static const uint8_t bookIconBitmap[] PROGMEM = {
   0x7f, 0xe0,
 };
 
-static void drawBookIcon(int x, int yBaseline, int ascent) {
+static const uint8_t articleIconBitmap[] PROGMEM = {
+  0x7e, 0x00,
+  0xc2, 0x00,
+  0xc2, 0x01,
+  0x02, 0x01,
+  0x7a, 0x01,
+  0x02, 0x01,
+  0x7a, 0x01,
+  0x02, 0x01,
+  0x7a, 0x01,
+  0x02, 0x01,
+  0x02, 0x01,
+  0xfe, 0x01,
+};
+
+static void drawBookIcon(int x, int yBaseline, int ascent, bool article) {
   int yTop = yBaseline - ascent;
   if (yTop < 0) yTop = 0;
   int yB = yBaseline + 2;
   gfx.fillRect(0, yTop - 1, (uint16_t)(x + BOOK_ICON_W + 2), yB - (yTop - 1), 0);
-  gfx.drawXBitmap(x, yTop, bookIconBitmap, BOOK_ICON_W, 12, 1);
+  gfx.drawXBitmap(x, yTop, article ? articleIconBitmap : bookIconBitmap, BOOK_ICON_W, 12, 1);
 }
 
 static void drawLibrary() {
@@ -3216,7 +3233,8 @@ static void drawLibrary() {
     drawMenuBulletRow(y, label, isSelected, isSelected, g_library.entryDepths[idx], isSystem, scrollOffset, libraryTextLeadIn(idx));
 
     if (g_library.entryTypes[idx] == LIB_ENTRY_BOOK) {
-      drawBookIcon(UI_LIST_LEFT + (g_library.entryDepths[idx] * UI_DEPTH_INDENT), y, ascent);
+      drawBookIcon(UI_LIST_LEFT + (g_library.entryDepths[idx] * UI_DEPTH_INDENT), y, ascent,
+                   g_library.books[g_library.entryRefs[idx]].size < PLANET_MIN_BOOK_BYTES);
     }
 
     y += lineH;

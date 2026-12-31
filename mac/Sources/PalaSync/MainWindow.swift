@@ -34,22 +34,26 @@ struct ShelfBook: Identifiable, Equatable {
     let file: String
     /// Reading position in 1/1000, nil if the Pala's firmware can't tell.
     let permille: Int?
+    /// A short text: no building on the reading planet.
+    let article: Bool
 
     var title: String { SyncModel.prettyName(file) }
     var percent: Int? { permille.map { $0 / 10 } }
     var finished: Bool { (permille ?? 0) >= 1000 }
 
-    /// Books being read first, then unread ones, finished ones at the end.
+    /// Books before articles. In both, those being read first and finished ones at the end.
     static func parse(_ json: String?) -> [ShelfBook] {
         guard let data = json?.data(using: .utf8),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         let books = list.enumerated().compactMap { index, item -> ShelfBook? in
             guard let name = item["name"] as? String else { return nil }
-            return ShelfBook(id: index, file: name, permille: item["permille"] as? Int)
+            return ShelfBook(id: index, file: name, permille: item["permille"] as? Int,
+                              article: item["article"] as? Bool ?? false)
         }
         func rank(_ b: ShelfBook) -> Int { b.finished ? -1 : (b.permille ?? 0) }
         return books.sorted {
-            rank($0) != rank($1) ? rank($0) > rank($1)
+            $0.article != $1.article ? $1.article
+                : rank($0) != rank($1) ? rank($0) > rank($1)
                 : $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
         }
     }
@@ -123,11 +127,13 @@ struct MainView: View {
     }
 }
 
-/// The books on the Pala, standing on a board.
+/// The books on the Pala, standing on a board, and the articles as sheets next to them.
 struct ShelfView: View {
     let books: [ShelfBook]
     let notes: [BookNotes]
     let open: (BookNotes) -> Void
+
+    private var firstArticle: Int? { books.first { $0.article }?.id }
 
     var body: some View {
         Group {
@@ -145,7 +151,9 @@ struct ShelfView: View {
                                 BookCover(book: book, quotes: note?.quotes.count ?? 0)
                             }
                             .buttonStyle(.plain)
-                            .help(note == nil ? book.title : "\(book.title) – Zitate zeigen")
+                            .help((book.article ? "Artikel: " : "") + book.title + (note == nil ? "" : " – Zitate zeigen"))
+                            // A gap between the books and the articles
+                            .padding(.leading, book.id == firstArticle && books.first?.article == false ? 26 : 0)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -185,34 +193,71 @@ struct BookCover: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(book.title)
-                .font(.system(size: 11, weight: .medium, design: .serif))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.leading)
-                .lineLimit(6)
-                .padding(.leading, 14)
-                .padding(.trailing, 4)
-                .padding(.top, 8)
-                .frame(width: 92, height: 124, alignment: .topLeading)
-                .background(color)
-                .overlay(alignment: .leading) { Color.black.opacity(0.14).frame(width: 6) }
-                .overlay(alignment: .bottomTrailing) {
-                    if quotes > 0 {
-                        Label("\(quotes)", systemImage: "quote.opening")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .padding(6)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-                .shadow(color: .black.opacity(0.2), radius: 2, x: 1)
+            if book.article { sheet } else { cover }
             ZStack { caption }   // keeps its height when there's nothing to say
                 .padding(.top, 9)
                 .frame(width: 92, height: Self.captionHeight)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(book.percent.map { "\(book.title), \($0) Prozent gelesen" } ?? book.title)
+        .accessibilityLabel((book.article ? "Artikel: " : "") + book.title + (book.percent.map { ", \($0) Prozent gelesen" } ?? ""))
+    }
+
+    private var cover: some View {
+        Text(book.title)
+            .font(.system(size: 11, weight: .medium, design: .serif))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.leading)
+            .lineLimit(6)
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            .padding(.top, 8)
+            .frame(width: 92, height: 124, alignment: .topLeading)
+            .background(color)
+            .overlay(alignment: .leading) { Color.black.opacity(0.14).frame(width: 6) }
+            .overlay(alignment: .bottomTrailing) {
+                if quotes > 0 {
+                    count.foregroundStyle(.white.opacity(0.85))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .shadow(color: .black.opacity(0.2), radius: 2, x: 1)
+    }
+
+    private var sheet: some View {
+        Text(book.title)
+            .font(.system(size: 10.5, design: .serif))
+            .foregroundStyle(Color(white: 0.2))
+            .multilineTextAlignment(.leading)
+            .lineLimit(5)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
+            .padding(.top, 16)
+            .frame(width: 80, height: 104, alignment: .topLeading)
+            .background(Color(white: 0.99))
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach([38, 26], id: \.self) { Color(white: 0.8).frame(width: $0, height: 1.5) }
+                }
+                .padding(8)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if quotes > 0 { count.foregroundStyle(Color(white: 0.45)) }
+            }
+            .clipShape(Sheet())
+            .overlay(alignment: .topTrailing) {
+                // The corner that is folded over
+                Path { $0.addLines([.zero, CGPoint(x: 0, y: Sheet.fold), CGPoint(x: Sheet.fold, y: Sheet.fold)]) }
+                    .fill(Color(white: 0.82))
+                    .frame(width: Sheet.fold, height: Sheet.fold)
+            }
+            .shadow(color: .black.opacity(0.25), radius: 2, x: 1)
+    }
+
+    private var count: some View {
+        Label("\(quotes)", systemImage: "quote.opening")
+            .font(.system(size: 10, weight: .semibold))
+            .padding(6)
     }
 
     @ViewBuilder
@@ -228,6 +273,19 @@ struct BookCover: View {
                     .frame(width: 52, height: 4)
                 Text("\(percent) %").font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
+        }
+    }
+}
+
+/// A sheet of paper with the top right corner missing.
+private struct Sheet: Shape {
+    static let fold: CGFloat = 14
+
+    func path(in r: CGRect) -> Path {
+        Path {
+            $0.addLines([r.origin, CGPoint(x: r.maxX - Self.fold, y: r.minY), CGPoint(x: r.maxX, y: r.minY + Self.fold),
+                         CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)])
+            $0.closeSubpath()
         }
     }
 }

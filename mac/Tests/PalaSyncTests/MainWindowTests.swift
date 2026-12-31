@@ -6,12 +6,14 @@ final class MainWindowTests: XCTestCase {
     private let json = """
     [{"name": "Ausgelesen.txt", "permille": 1000}, {"name": "Alte_Firmware.txt", "permille": null},
      {"name": "Der_Steppenwolf.txt", "permille": 420}, {"name": "Feelgood Productivity.txt", "permille": 80},
-     {"name": "Die Gründe für Freiburgs Erfolgsserie.txt", "permille": 0}, {"name": "Walden.txt", "permille": 767}]
+     {"name": "Die Gründe für Freiburgs Erfolgsserie.txt", "permille": 550, "article": true},
+     {"name": "Neu.txt", "permille": 0}, {"name": "Social-Media-Slang - Unsere verrottete, sloppifizierte Welt.txt", "permille": 0, "article": true}, {"name": "Walden.txt", "permille": 767}]
     """
 
     func testShelfOrder() {
         let books = ShelfBook.parse(json)
-        XCTAssertEqual(books.map(\.percent), [76, 42, 8, nil, 0, 100])
+        XCTAssertEqual(books.map(\.percent), [76, 42, 8, nil, 0, 100, 55, 0])
+        XCTAssertEqual(books.map(\.article), [false, false, false, false, false, false, true, true])
         XCTAssertEqual(books[1].title, "Der Steppenwolf")
         XCTAssertEqual(ShelfBook.parse(nil), [])
     }
