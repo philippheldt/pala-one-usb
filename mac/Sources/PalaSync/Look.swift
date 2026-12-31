@@ -10,10 +10,8 @@ enum Look {
     static let green = Color(hex: 0x78b195)
     /// Green for text; the one above is too light to read in small sizes.
     static let leaf = Color(hex: 0x3f8264)
-    static let forest = Color(hex: 0x2e7659)
     static let ground = Color(hex: 0x499475)
     static let sky = Color(hex: 0xd5e8ef)
-    static let yellow = Color(hex: 0xffd15e)
     static let sand = Color(hex: 0xfaf3e2)
     static let red = Color(hex: 0xde576e)
     static let text = Color(hex: 0x202020)
@@ -41,19 +39,6 @@ enum Look {
         let fonts = files.filter { $0.pathExtension == "ttf" }
         return !fonts.isEmpty && fonts.map { CTFontManagerRegisterFontsForURL($0 as CFURL, .process, nil) }.allSatisfy { $0 }
     }()
-
-    /// A small picture of a plant (`ma4`, `pi2` ...) from feedbackplanet.
-    static func plant(_ name: String) -> some View {
-        Image(nsImage: plantImage(name)).resizable().interpolation(.high).scaledToFit().accessibilityHidden(true)
-    }
-
-    private static var plants: [String: NSImage] = [:]
-    private static func plantImage(_ name: String) -> NSImage {
-        if let known = plants[name] { return known }
-        let image = PlanetWindow.pageFolder().flatMap { NSImage(contentsOf: $0.appendingPathComponent("art/icons/\(name).png")) } ?? NSImage()
-        plants[name] = image
-        return image
-    }
 }
 
 extension Color {

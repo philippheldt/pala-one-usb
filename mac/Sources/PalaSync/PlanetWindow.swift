@@ -82,7 +82,7 @@ final class PlanetWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         return view
     }
 
-    static func pageFolder() -> URL? {
+    private static func pageFolder() -> URL? {
         if let url = Bundle.main.resourceURL?.appendingPathComponent("planet"),
            FileManager.default.fileExists(atPath: url.appendingPathComponent("index.html").path) { return url }
         // Development fallback: folder made by mac/planet/collect.sh

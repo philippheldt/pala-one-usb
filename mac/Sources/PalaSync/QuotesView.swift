@@ -109,7 +109,7 @@ struct EmptyStateView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Look.plant("ei4").frame(width: 90, height: 90)
+            Image(systemName: "quote.opening").font(.system(size: 36, weight: .black)).foregroundStyle(Look.green)
             Text(title).font(Look.font(20, .bold)).foregroundStyle(Look.leaf)
             Text(message)
                 .font(Look.font(13, .regular))

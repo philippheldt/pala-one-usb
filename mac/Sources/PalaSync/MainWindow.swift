@@ -138,8 +138,7 @@ struct MainView: View {
     }
 }
 
-/// The books on the Pala, standing on the ground of a planet, and the articles as
-/// sheets next to them.
+/// The books on the Pala, and the articles as sheets next to them.
 struct ShelfView: View {
     let books: [ShelfBook]
     let notes: [BookNotes]
@@ -148,44 +147,26 @@ struct ShelfView: View {
     var body: some View {
         Group {
             if books.isEmpty {
-                HStack(alignment: .bottom, spacing: 14) {
-                    Look.plant("pi2").frame(width: 64, height: 64)
-                    Text("Deine Bücher erscheinen hier, sobald der Pala angesteckt ist.")
-                        .font(Look.font(14))
-                        .foregroundStyle(Look.leaf)
-                        .padding(.bottom, 26)
-                    Look.plant("ma4").frame(width: 64, height: 64)
-                }
-                .padding(.bottom, BookCover.captionHeight - 2)
-                .frame(maxWidth: .infinity)
-                .frame(height: 170, alignment: .bottom)
-                .background(alignment: .bottom) { ground }
+                Text("Deine Bücher erscheinen hier, sobald der Pala angesteckt ist.")
+                    .font(Look.font(14))
+                    .foregroundStyle(Look.leaf)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 130)
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .bottom, spacing: 16) {
                         group(books.filter { !$0.article })
-                        plants("ma4", "ro1")
-                        if books.contains(where: \.article) {
-                            group(books.filter(\.article))
-                            plants("pi2", "bu1")
+                        if books.contains(where: \.article) && books.contains(where: { !$0.article }) {
+                            Spacer().frame(width: 16)
                         }
+                        group(books.filter(\.article))
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 20)
-                    // Scrolls along, so that a scroll bar lies below it. Wider than any window.
-                    .background(alignment: .bottom) { ground.padding(.horizontal, -4000) }
                 }
             }
         }
         .background(Look.sky)
-    }
-
-    private var ground: some View {
-        VStack(spacing: 0) {
-            Look.forest.frame(height: 5)
-            Look.ground
-        }
-        .frame(height: BookCover.captionHeight)
     }
 
     private func group(_ books: [ShelfBook]) -> some View {
@@ -197,15 +178,6 @@ struct ShelfView: View {
             .buttonStyle(.plain)
             .help((book.article ? "Artikel: " : "") + book.title + (note == nil ? "" : " – Zitate zeigen"))
         }
-    }
-
-    private func plants(_ tree: String, _ bush: String) -> some View {
-        HStack(alignment: .bottom, spacing: -22) {
-            Look.plant(tree).frame(width: 74, height: 74)
-            Look.plant(bush).frame(width: 42, height: 42)
-        }
-        // The pictures have some empty space below the plant
-        .padding(.bottom, BookCover.captionHeight - 7)
     }
 }
 
@@ -301,11 +273,11 @@ struct BookCover: View {
     @ViewBuilder
     private var caption: some View {
         if book.finished {
-            Image(systemName: "star.fill").font(.system(size: 14)).foregroundStyle(Look.yellow)
+            Image(systemName: "star.fill").font(.system(size: 14)).foregroundStyle(Color(hex: 0xf1990e))
         } else if let percent = book.percent {
             HStack(spacing: 6) {
-                LookBar(value: Double(percent) / 100, track: Look.forest, fill: Look.yellow).frame(width: 50, height: 8)
-                Text("\(percent) %").font(Look.number(13)).foregroundStyle(.white).fixedSize().offset(y: 1)
+                LookBar(value: Double(percent) / 100, track: .white, fill: Look.ground).frame(width: 50, height: 8)
+                Text("\(percent) %").font(Look.number(13)).foregroundStyle(Look.leaf).fixedSize().offset(y: 1)
             }
         }
     }
