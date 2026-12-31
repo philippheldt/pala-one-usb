@@ -254,11 +254,10 @@ struct QuoteCard: View {
                 HStack(spacing: 10) {
                     if let page = quote.pageLabel {
                         Text(page)
-                            .font(Look.number(12))
+                            .font(Look.font(11, .semibold))
                             .foregroundStyle(Look.leaf)
                             .padding(.horizontal, 10)
-                            .padding(.top, 6)
-                            .padding(.bottom, 4)
+                            .padding(.vertical, 4)
                             .background(Capsule().fill(Look.mint))
                     }
                     Spacer()

@@ -159,6 +159,7 @@ struct ShelfView: View {
                 .padding(.bottom, BookCover.captionHeight - 2)
                 .frame(maxWidth: .infinity)
                 .frame(height: 170, alignment: .bottom)
+                .background(alignment: .bottom) { ground }
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .bottom, spacing: 16) {
@@ -171,17 +172,20 @@ struct ShelfView: View {
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 20)
+                    // Scrolls along, so that a scroll bar lies below it. Wider than any window.
+                    .background(alignment: .bottom) { ground.padding(.horizontal, -4000) }
                 }
             }
         }
-        .background(alignment: .bottom) {
-            VStack(spacing: 0) {
-                Look.forest.frame(height: 5)
-                Look.ground
-            }
-            .frame(height: BookCover.captionHeight)
-        }
         .background(Look.sky)
+    }
+
+    private var ground: some View {
+        VStack(spacing: 0) {
+            Look.forest.frame(height: 5)
+            Look.ground
+        }
+        .frame(height: BookCover.captionHeight)
     }
 
     private func group(_ books: [ShelfBook]) -> some View {
