@@ -559,7 +559,7 @@ def main():
             art = Art()
             draw(art, stage)
             save(art, os.path.join(target, f"{code}{stage}.png"))
-            art = Art(mac=True)
+            art = Art(mac=True, edges=EDGES)
             draw(art, stage)
             save(art, os.path.join(mac, f"{code}{stage}.png"))
     for i, (_, draw) in enumerate(FINDS):

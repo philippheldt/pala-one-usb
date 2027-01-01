@@ -485,7 +485,7 @@ YELLOW, ORANGE, PINK, LILAC, PURE, WOOD, FOX, SLATE, PURPLE, PALE = (
     "#ecc587", "#e19c6a", "#e26f78", "#8c88a6", "#fffffe", "#c38f6a", "#cf7f58", "#5e7f8f", "#433e68", "#fbe7ca")
 ICE = "#dcecf2"
 # Outlines on the Mac: a darker tone of the colour inside, as in feedbackplanet
-EDGES = {PEACH: O_PEACH, RED: O_RED, GREEN: O_GREEN, SKY: O_BLUE, ICE: O_BLUE, PURE: O_BLUE, YELLOW: "#9c7440", ORANGE: "#94593a",
+EDGES = {PEACH: O_PEACH, GREY: O_BLUE, RED: O_RED, GREEN: O_GREEN, SKY: O_BLUE, ICE: O_BLUE, PURE: O_BLUE, YELLOW: "#9c7440", ORANGE: "#94593a",
          PINK: "#a03f4c", PALE: "#a08463", WOOD: "#7d563c", FOX: "#8a4a31", SLATE: "#3a5563", O_BLUE: "#39525f",
          O_PEACH: "#5b4131", PURPLE: "#28244a"}
 
