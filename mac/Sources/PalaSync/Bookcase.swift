@@ -22,7 +22,8 @@ struct LibraryItem: Identifiable {
     private var own: BookInfo.Values { infos[id]?.own ?? .init() }
 
     private func auto<T>(_ value: (BookInfo.Values) -> T?) -> T? {
-        keys.lazy.compactMap { key in infos[key].flatMap { value($0.auto) } }.first
+        for key in keys { if let info = infos[key], let known = value(info.auto) { return known } }
+        return nil
     }
 
     // What follows from files, EPUBs, imports and the search
