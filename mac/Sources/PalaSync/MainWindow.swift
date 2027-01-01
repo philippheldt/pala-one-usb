@@ -160,6 +160,8 @@ struct MainView: View {
             status.frame(maxWidth: .infinity, alignment: .leading)
             LookSegments(items: [(.pala, "Auf dem Pala"), (.read, "Gelesen"), (.quotes, "Zitate")], selection: $desk.area)
             HStack(spacing: 10) {
+                Button("Artikel holen") { ArticleWindow.show(model: model) }
+                    .help("Artikel aus dem Internet in den Sync-Ordner legen, auch hinter einer Anmeldung")
                 Button("Protokoll") { LogWindow.show(model: model) }
                 Button("Synchronisieren") { model.startSync() }
                     .buttonStyle(LookButton(main: true))

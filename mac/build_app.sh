@@ -30,6 +30,7 @@ sed "s/__BUILD__/${BUILD_NUMBER:-1}/" Info.plist > "$APP/Contents/Info.plist"
 cp -R "$OUT/py/pala-sync" "$APP/Contents/Resources/pala-sync"
 planet/collect.sh "$APP/Contents/Resources/planet"
 cp -R fonts "$APP/Contents/Resources/fonts"
+cp -R articles "$APP/Contents/Resources/articles"
 ICONS="$OUT/AppIcon.iconset"
 mkdir -p "$ICONS"
 for s in 16 32 128 256 512; do

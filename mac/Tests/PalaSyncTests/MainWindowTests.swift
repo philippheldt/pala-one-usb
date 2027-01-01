@@ -116,6 +116,7 @@ final class MainWindowTests: XCTestCase {
         phone.use(folder)
         phone.link = "https://example.com/leseplanet.json"
         try await picture(PhoneView(phone: phone), model, "11-iphone")
+        try await picture(ArticleView(browser: ArticleBrowser()), model, "12-artikel")
     }
 
     private static let history = """

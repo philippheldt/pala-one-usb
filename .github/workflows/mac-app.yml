@@ -32,6 +32,7 @@ jobs:
           PALA_PICTURES: ${{ runner.temp }}/pictures
           PALA_FONTS_DIR: ${{ github.workspace }}/mac/fonts
           PALA_PLANET_DIR: ${{ runner.temp }}/planet
+          PALA_ARTICLES_DIR: ${{ github.workspace }}/mac/articles
         run: |
           planet/collect.sh "$PALA_PLANET_DIR"
           mkdir -p "$PALA_PICTURES"

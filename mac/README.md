@@ -19,6 +19,7 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 - **Dateien im Sync-Ordner**: Löschst du ein Buch am Pala, kommt seine Datei in den Ordner `Gelesen`. Was darin liegt, geht nicht auf den Pala; zum erneuten Lesen zurück in den Sync-Ordner legen. Die Leseliste ist `.pala_history.json`, die Bilder liegen in `.pala_covers`.
 - **Aussehen**: Farben und Schrift (Poppins; Lizenz in `mac/fonts`) stammen aus feedbackplanet. Ein Stern unter einem Buch heißt: fertig gelesen.
 - **Zitate**: suchen, kopieren, mit Notizen versehen, bearbeiten (Doppelklick) und löschen. Sie liegen als Markdown im Ordner `Notes`. Der Sync hängt neue Zitate an und lässt deine Änderungen stehen.
+- **Artikel holen**: ein eingebauter Browser. Melde dich einmal bei deinen Seiten an, öffne einen Artikel und klicke auf **Artikel übernehmen**. Sein Text kommt ohne Menüs und Werbung als TXT in den Sync-Ordner. Ist nur der Anfang lesbar, sagt die App das und legt nichts ab. Die Anmeldungen bleiben auf dem Mac. Den Text findet [Readability](https://github.com/mozilla/readability) von Mozilla (Apache-Lizenz 2.0).
 - Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
 - **Automatisch beim Anstecken**: Sobald der Pala per USB erkannt wird, startet der Sync.
 - **Fenster beim Anstecken öffnen**: holt das Fenster nach vorn, sobald der Pala angesteckt wird. Die App, in der du gerade schreibst, behält die Tastatur.
