@@ -47,7 +47,9 @@ final class PhoneWidget: ObservableObject {
     @MainActor
     func update(planet: String, books: [Book]) async -> String? {
         guard let folder, let file else { return nil }
-        let content = planet + books.map { "\n\($0.percent) \($0.title)" }.joined()
+        // A new version of the app may draw the planet differently
+        let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        let content = version + "\n" + planet + books.map { "\n\($0.percent) \($0.title)" }.joined()
         if content == defaults.string(forKey: Keys.written), FileManager.default.fileExists(atPath: file.path) { return nil }
         // Not created here: without pCloud running it would end up beside the cloud
         guard FileManager.default.fileExists(atPath: folder.path) else {
@@ -84,7 +86,7 @@ final class PhoneWidget: ObservableObject {
             guard (try? JSONDecoder().decode(State.self, from: data)) != nil else {
                 return "Hinter dem Link liegt nicht die Datei selbst. Entweder lädt pCloud sie noch hoch, oder es ist ein Link zu einer Download-Seite oder zu einem anderen Ordner."
             }
-            return data == (try? Data(contentsOf: file)) ? nil : "Der Link stimmt, zeigt aber noch einen älteren Stand. Warte kurz und prüfe noch einmal."
+            return data == (try? Data(contentsOf: file)) ? nil : "Der Link stimmt, zeigt aber noch einen älteren Stand. pCloud braucht dafür ein, zwei Minuten."
         } catch {
             return "pCloud antwortet nicht: \(error.localizedDescription)"
         }
