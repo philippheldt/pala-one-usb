@@ -484,6 +484,10 @@ FANTASY = [("nsh", "Schwarzwaldhaus", black_forest_house), ("ngh", "Grachtenhäu
 YELLOW, ORANGE, PINK, LILAC, PURE, WOOD, FOX, SLATE, PURPLE, PALE = (
     "#ecc587", "#e19c6a", "#e26f78", "#8c88a6", "#fffffe", "#c38f6a", "#cf7f58", "#5e7f8f", "#433e68", "#fbe7ca")
 ICE = "#dcecf2"
+# Outlines on the Mac: a darker tone of the colour inside, as in feedbackplanet
+EDGES = {PEACH: O_PEACH, RED: O_RED, GREEN: O_GREEN, SKY: O_BLUE, ICE: O_BLUE, PURE: O_BLUE, YELLOW: "#9c7440", ORANGE: "#94593a",
+         PINK: "#a03f4c", PALE: "#a08463", WOOD: "#7d563c", FOX: "#8a4a31", SLATE: "#3a5563", O_BLUE: "#39525f",
+         O_PEACH: "#5b4131", PURPLE: "#28244a"}
 
 def cat(a):
     if a.mac:
@@ -603,7 +607,7 @@ def mailbox(a):
     if a.mac:
         a.line([(0, 0), (0, 18)], O_DARK, 4.5)
         a.poly([(-17, 17), (17, 17), (17, 33), (11, 39), (-11, 39), (-17, 33)], RED, O_DARK, 4)
-        a.line([(-7, 29), (7, 29)], O_DARK, 4)
+        a.line([(-7, 29), (7, 29)], O_RED, 4)
         return
     a.line([(0, 0), (0, 18)], O_DARK, 6)
     a.poly([(-15, 17), (17, 17), (17, 32), (13, 38), (-11, 38), (-15, 32)], RED, O_DARK, 4)
@@ -643,7 +647,7 @@ def books(a):
     if a.mac:
         a.box(-20, 0, 20, 16, RED, O_DARK, 4)
         a.box(-15, 16, 17, 31, SLATE, O_DARK, 4)
-        a.line([(-11, 2), (-11, 14)], O_DARK, 3)
+        a.line([(-11, 2), (-11, 14)], O_RED, 3)
         return
     a.box(-22, 0, 20, 11, RED, O_DARK, 4)
     a.box(-17, 11, 23, 21, a.tone(WHITE, YELLOW), O_DARK, 4)
@@ -653,7 +657,7 @@ def books(a):
 
 def snail(a):
     if a.mac:
-        a.line([(-20, 18), (-24, 29)], O_DARK, 3)
+        a.line([(-20, 18), (-24, 29)], EDGES[YELLOW], 3)
         a.poly([(-26, 0), (21, 0), (13, 9), (-13, 9), (-15, 19), (-26, 19)], YELLOW, O_DARK, 4)
         a.oval(4, 19, 15, 15, PEACH, O_DARK, 4)
         a.oval(4, 18, 3.5, 3.5, O_PEACH, O_PEACH, 2)
@@ -785,9 +789,9 @@ def balloon(a):
 
 def deer(a):
     if a.mac:
-        a.line([(-8, 36), (-5, 49)], O_DARK, 3)
-        a.line([(-6, 43), (1, 47)], O_DARK, 3)
-        a.line([(-13, 36), (-17, 49)], O_DARK, 3)
+        a.line([(-8, 36), (-5, 49)], O_PEACH, 3)
+        a.line([(-6, 43), (1, 47)], O_PEACH, 3)
+        a.line([(-13, 36), (-17, 49)], O_PEACH, 3)
         a.poly([(-9, 0), (-4, 0), (-3, 11), (9, 11), (11, 0), (16, 0), (19, 24), (-2, 25), (-6, 38), (-14, 39), (-24, 32), (-22, 28), (-13, 27)], PEACH, O_DARK, 4)
         a.oval(-13, 33, 1.3, 1.5, O_DARK, O_DARK, 1.5)
         return

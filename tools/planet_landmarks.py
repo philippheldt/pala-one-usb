@@ -14,7 +14,7 @@ import os
 
 from PIL import Image, ImageDraw
 
-from planet_fantasy import FANTASY, FINDS
+from planet_fantasy import FANTASY, EDGES, FINDS
 
 SS = 6                       # supersampling
 W, H, GROUND = 200, 170, 143  # drawing area; ground line in the 500 px image
@@ -27,8 +27,9 @@ CREAM, ICE = "#fbe7ca", "#dcecf2"   # instead of white on the Mac
 
 
 class Art:
-    def __init__(self, pen=1.0, mac=False):
+    def __init__(self, pen=1.0, mac=False, edges=None):
         self.mac = mac           # in colour for the Mac app, not for e-paper
+        self.edges = edges or {} # fill -> its outline, a darker tone of the same colour
         self.pen = pen           # factor for all line widths
         self.img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
@@ -43,11 +44,15 @@ class Art:
             return ICE if line == O_BLUE else CREAM
         return fill
 
+    def edge(self, fill, line):
+        return self.edges.get(fill, line) if line == O_DARK else line
+
     def p(self, x, y):
         return ((x + W / 2) * SS, (GROUND - y) * SS)
 
     def poly(self, pts, fill, line=O_DARK, w=5):
         fill = self.paint(fill, line)
+        line = self.edge(fill, line)
         q = [self.p(*a) for a in pts]
         if fill:
             self.d.polygon(q, fill=fill)
@@ -60,7 +65,7 @@ class Art:
 
     def bar(self, pts, color, w=4, edge=4):
         """A line of its own colour with an outline; on the Mac only."""
-        self.line(pts, O_DARK, w + 2 * self.width(edge) / self.pen)
+        self.line(pts, self.edge(color, O_DARK), w + 2 * self.width(edge) / self.pen)
         self.line(pts, color, w)
 
     def line(self, pts, color=O_DARK, w=4):
@@ -77,6 +82,7 @@ class Art:
     def oval(self, x, y, rx, ry, fill, line=O_DARK, w=5):
         if line != WHITE:
             fill = self.paint(fill, line)
+        line = self.edge(fill, line)
         a, b = self.p(x - rx, y + ry), self.p(x + rx, y - ry)
         e = self.width(w) * SS / 2
         self.d.ellipse((a[0] - e, a[1] - e, b[0] + e, b[1] + e), fill=line)
@@ -562,7 +568,7 @@ def main():
             art = Art(pen)
             draw(art)
             save(art, os.path.join(target, f"find_{i:02}{name}.png"))
-        art = Art(FIND_PEN, mac=True)
+        art = Art(FIND_PEN, mac=True, edges=EDGES)
         draw(art)
         save(art, os.path.join(mac, f"find_{i:02}.png"), FIND_SIZE)
 

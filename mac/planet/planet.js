@@ -15,7 +15,7 @@ const WORLDS = [
   { planet: "mapu" },
 ];
 // Where things of the sky sit and how much has to be built first (drawPlanetSky)
-const SKY_AT = [[122, 92, 2], [392, 122, 6], [78, 372, 12], [418, 392, 20], [462, 262, 30]];
+const SKY_AT = [[122, 92, 2], [396, 98, 6], [78, 372, 12], [432, 408, 20], [462, 262, 30]];
 const STARS = [[118, 36], [388, 28], [-14, 226], [502, 158], [110, 462], [384, 466]];
 
 const $ = id => document.getElementById(id);
@@ -156,7 +156,11 @@ function draw() {
     if (built < SKY_AT[i][2]) return [];
     const thing = document.createElement("div");
     thing.className = `thing ${name}`;
-    thing.style.cssText = `left:${SKY_AT[i][0] - half}px;top:${SKY_AT[i][1] - half}px;width:${half * 2}px;height:${half * 2}px;` +
+    // Their underside faces the planet, like everything standing on it: turn them by as much as they moved around it.
+    // The satellite's dish looks sideways in the picture, so it gets a quarter turn more.
+    const around = (px, py) => Math.atan2(px - 250, 250 - py) * 180 / Math.PI;
+    thing.style.rotate = `${around(SKY_AT[i][0], SKY_AT[i][1]) - around(x, y) + (name === "satellite" ? 90 : 0)}deg`;
+    thing.style.cssText += `;left:${SKY_AT[i][0] - half}px;top:${SKY_AT[i][1] - half}px;width:${half * 2}px;height:${half * 2}px;` +
       `background-image:url(art/sky/${sheet}.png);background-position:${half - x}px ${half - y}px;animation-delay:${-i * 3.1}s`;
     return thing;
   }));
