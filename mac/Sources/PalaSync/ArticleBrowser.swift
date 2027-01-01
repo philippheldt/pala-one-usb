@@ -47,7 +47,7 @@ struct Article: Decodable, Equatable {
     /// Whether the file holds this article, maybe saved in another way, and not another one with the same title.
     private func isIn(_ file: URL) -> Bool {
         guard file.pathExtension.lowercased() != "epub", let other = try? String(contentsOf: file, encoding: .utf8) else { return true }
-        func letters(_ s: some StringProtocol) -> String { String(s.lowercased().filter(\.isLetter)) }
+        func letters(_ s: String) -> String { String(s.precomposedStringWithCanonicalMapping.lowercased().filter(\.isLetter)) }
         let plain = letters(other)
         let parts = text.components(separatedBy: "\n\n").dropFirst(2).map { String(letters($0).prefix(60)) }.filter { $0.count >= 40 }
         return parts.isEmpty || parts.contains { plain.contains($0) }
@@ -59,8 +59,9 @@ struct Article: Decodable, Equatable {
         let files = Self.files(in: folder)
         let base = String(Self.fileName(title).dropLast(4))
         for number in 1...50 {
-            let name = (number == 1 ? base : "\(base) \(number)") + ".txt"
-            let same = files.filter { bookKey($0.lastPathComponent) == bookKey(name) }
+            let name = ((number == 1 ? base : "\(base) \(number)") + ".txt").precomposedStringWithCanonicalMapping
+            // macOS gives names back with ä as a and dots
+            let same = files.filter { bookKey($0.lastPathComponent.precomposedStringWithCanonicalMapping) == bookKey(name) }
             if same.contains(where: isIn) { return .already }
             guard same.isEmpty else { continue }
             try Data(text.utf8).write(to: folder.appendingPathComponent(name), options: .atomic)
