@@ -22,7 +22,7 @@ W, H, GROUND = 200, 170, 143  # drawing area; ground line in the 500 px image
 PEACH, WHITE, SKY, RED = "#f8b382", "#ffffff", "#aec4cb", "#d83845"
 GREY, GREEN, BROWN, NAVY = "#89a5ae", "#76b093", "#4d392a", "#040019"
 O_PEACH, O_DARK, O_RED, O_BLUE, O_GREEN = "#916d54", "#2a1e14", "#9b1e21", "#5d7e8e", "#42745b"
-CREAM, ICE = "#ffe9bd", "#dcecf2"   # instead of white on the Mac
+CREAM, ICE = "#fbe7ca", "#dcecf2"   # instead of white on the Mac
 
 
 class Art:
