@@ -430,8 +430,7 @@ def book_key(name):
 
 
 def load_history():
-    """{"books": [{name, finished, article, bytes, hidden}], "seen": {key: permille}},
-    None if the file can't be read: then it must not be overwritten."""
+    """{"books": [{name, finished, article, bytes, hidden}]}, None if the file can't be read: then it must not be overwritten."""
     path = os.path.join(SOURCE_DIR, HISTORY_FILE)
     if not os.path.exists(path):
         return {}
@@ -444,7 +443,8 @@ def load_history():
 
 
 def update_history(planet, books, removed=()):
-    """Keeps the books that were read to the end, with the day on which the sync noticed.
+    """Keeps the books that were read to the end, with the day of the sync that
+    saw them at 100 % or gone from the Pala for the first time.
 
     books: the shelf; removed: [(file name, bytes)] of books deleted on the Pala.
     What was finished before there was a history has no date (None): it isn't known.
@@ -454,8 +454,8 @@ def update_history(planet, books, removed=()):
         print("Warnung: Leseliste ist nicht lesbar und bleibt unverändert")
         return
     first = not history
-    entries, seen = history.get("books", []), history.get("seen") or {}
-    before = json.dumps([entries, seen], sort_keys=True)
+    entries = history.get("books", [])
+    before = len(entries)
     today = datetime.now().strftime("%Y-%m-%d")
     known = {book_key(e["name"]) for e in entries if isinstance(e, dict) and e.get("name")}
 
@@ -470,22 +470,11 @@ def update_history(planet, books, removed=()):
 
     finished_sites = [s["title"] for s in planet["sites"] if s["permille"] >= 1000] if planet else []
 
-    def site_finished(key):
-        return any(s == key or (len(s) > 24 and key.startswith(s)) for s in map(simplify_name, finished_sites))
-
     for book in books:
-        key = book_key(book["name"])
         if (book["permille"] or 0) >= 1000:
             add(book["name"], book.get("bytes"), book["article"], None if first else today)
-        elif book["permille"] is not None:
-            seen[key] = book["permille"]
     for name, size in removed:
-        key = book_key(name)
-        article = size is not None and size < ARTICLE_BYTES
-        # Deleted although it was clearly not read to the end
-        if planet and not article and not site_finished(key) and seen.get(key, 1000) < 900:
-            continue
-        add(name, size, article, today)
+        add(name, size, size is not None and size < ARTICLE_BYTES, today)
     # Finished books of the reading planet that are no longer on the Pala
     names = [b["name"] for b in books] + [e["name"] for e in entries if isinstance(e, dict) and e.get("name")]
     for title in finished_sites:
@@ -493,12 +482,12 @@ def update_history(planet, books, removed=()):
         if key and not any(k == key or (len(key) > 24 and k.startswith(key)) for k in map(book_key, names)):
             add(title, None, False, None if first else today)
 
-    if not first and before == json.dumps([entries, seen], sort_keys=True):
+    if not first and before == len(entries):
         return
     path = os.path.join(SOURCE_DIR, HISTORY_FILE)
     try:
         with open(path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"books": entries, "seen": seen}, f, ensure_ascii=False, indent=1)
+            json.dump(dict(history, books=entries), f, ensure_ascii=False, indent=1)
         os.replace(path + ".tmp", path)
     except OSError as e:
         print(f"Warnung: Leseliste konnte nicht gespeichert werden: {e}")
