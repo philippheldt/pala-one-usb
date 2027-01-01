@@ -99,7 +99,7 @@ final class PhoneWidget: ObservableObject {
     }
 }
 
-/// Photographs the planet page, without a background and cut to what is there.
+/// Photographs the planet page, without a background and cut to what is there, with the planet in the middle.
 @MainActor
 final class PlanetPicture: NSObject, WKNavigationDelegate {
     enum Problem: LocalizedError {
@@ -144,6 +144,9 @@ final class PlanetPicture: NSObject, WKNavigationDelegate {
                 left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
             }
         }
+        // As much on the left as on the right, so a cloud on one side doesn't push the planet to the other
+        let half = max(side / 2 - left, right + 1 - side / 2)
+        (left, right) = (side / 2 - half, side / 2 + half - 1)
         guard right >= left, let cut = image.cropping(to: CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)) else { return nil }
         return NSBitmapImageRep(cgImage: cut).representation(using: .png, properties: [:])
     }
