@@ -527,18 +527,11 @@ def dog(a):
 
 
 def duck(a):
-    if a.mac:
-        a.poly([(-29, 27), (-18, 32), (-18, 23)], ORANGE, O_DARK, 4)
-        a.poly([(-15, 8), (-12, 19), (4, 19), (21, 25), (16, 6), (8, 0), (-8, 0)], YELLOW, O_DARK, 4)
-        a.oval(-10, 28, 10, 10, YELLOW, O_DARK, 4)
-        a.oval(-8, 18, 4, 3, YELLOW, YELLOW, 1)
-        a.oval(-13, 30, 1.3, 1.5, O_DARK, O_DARK, 1.5)
-        return
-    a.poly([(-18, 14), (-2, 18), (18, 22), (14, 4), (4, 0), (-10, 0)], a.tone(WHITE, YELLOW), O_DARK, 4)
-    a.oval(-13, 25, 8, 8, a.tone(WHITE, YELLOW), O_DARK, 4)
-    a.poly([(-21, 26), (-31, 22), (-20, 20)], a.tone(RED, ORANGE), O_DARK, 3)
-    a.oval(-15, 27, 1, 1, O_DARK, O_DARK, 2)
-    a.line([(-2, 11), (9, 11)], O_DARK, 3.5)
+    a.poly([(-29, 27), (-18, 32), (-18, 23)], ORANGE, O_DARK, 4)
+    a.poly([(-15, 8), (-12, 19), (4, 19), (21, 25), (16, 6), (8, 0), (-8, 0)], YELLOW, O_DARK, 4)
+    a.oval(-10, 28, 10, 10, YELLOW, O_DARK, 4)
+    a.oval(-8, 18, 4, 3, YELLOW, YELLOW, 1)
+    a.oval(-13, 30, 1.3, 1.5, O_DARK, O_DARK, 1.5)
 
 
 def hedgehog(a):
@@ -624,24 +617,15 @@ def toadstool(a):
 
 
 def sheep(a):
-    if a.mac:
-        for x in (-6, 11):
-            a.line([(x, 0), (x, 10)], O_DARK, 4.5)
-        cloud = ((-7, 18), (4, 15), (15, 19), (12, 28), (1, 30))
-        for x, y in cloud:
-            a.oval(x, y, 9, 9, PALE, O_DARK, 4)
-        for x, y in cloud:
-            a.oval(x, y, 6, 6, PALE, PALE, 1)
-        a.oval(4, 22, 9, 7, PALE, PALE, 1)
-        a.oval(-16, 23, 6, 8, O_DARK, O_DARK, 2)
-        return
-    for x in (-8, 10):
-        a.line([(x, 0), (x, 10)], O_DARK, 5)
-    for x, y in ((-10, 16), (0, 12), (11, 14), (16, 21), (8, 28), (-3, 29), (-11, 24)):
-        a.oval(x, y, 7, 7, a.tone(WHITE, PALE), O_DARK, 4)
-    a.oval(2, 20, 11, 8, *[a.tone(WHITE, PALE)] * 2, 1)
-    a.oval(-20, 24, 6, 8, O_DARK, O_DARK, 2)
-    a.oval(-22, 26, 1, 1, *[a.tone(WHITE, PURE)] * 2, 1.5)
+    for x in (-6, 11):
+        a.line([(x, 0), (x, 10)], O_DARK, 4.5)
+    cloud = ((-7, 18), (4, 15), (15, 19), (12, 28), (1, 30))
+    for x, y in cloud:
+        a.oval(x, y, 9, 9, PALE, O_DARK, 4)
+    for x, y in cloud:
+        a.oval(x, y, 6, 6, PALE, PALE, 1)
+    a.oval(4, 22, 9, 7, PALE, PALE, 1)
+    a.oval(-16, 23, 6, 8, O_DARK, O_DARK, 2)
 
 
 def books(a):
