@@ -22,6 +22,7 @@ W, H, GROUND = 200, 170, 143  # drawing area; ground line in the 500 px image
 PEACH, WHITE, SKY, RED = "#f8b382", "#ffffff", "#aec4cb", "#d83845"
 GREY, GREEN, BROWN, NAVY = "#89a5ae", "#76b093", "#4d392a", "#040019"
 O_PEACH, O_DARK, O_RED, O_BLUE, O_GREEN = "#916d54", "#2a1e14", "#9b1e21", "#5d7e8e", "#42745b"
+FIND_PEN, FIND_SIZE = 1.05, .88     # finds on the Mac: outlines close to those of the houses
 CREAM, ICE = "#fbe7ca", "#dcecf2"   # instead of white on the Mac
 
 
@@ -53,8 +54,17 @@ class Art:
         if w:
             self.line(pts + [pts[0], pts[1]], line, w)
 
+    def width(self, w):
+        """On the Mac only outlines grow with the pen, eyes and the like stay small."""
+        return w if self.mac and w < 3 else w * self.pen
+
+    def bar(self, pts, color, w=4, edge=4):
+        """A line of its own colour with an outline; on the Mac only."""
+        self.line(pts, O_DARK, w + 2 * self.width(edge) / self.pen)
+        self.line(pts, color, w)
+
     def line(self, pts, color=O_DARK, w=4):
-        w *= self.pen
+        w = self.width(w)
         q = [self.p(*a) for a in pts]
         self.d.line(q, fill=color, width=int(w * SS), joint="curve")
         r = w * SS / 2
@@ -68,9 +78,9 @@ class Art:
         if line != WHITE:
             fill = self.paint(fill, line)
         a, b = self.p(x - rx, y + ry), self.p(x + rx, y - ry)
-        e = w * self.pen * SS / 2
+        e = self.width(w) * SS / 2
         self.d.ellipse((a[0] - e, a[1] - e, b[0] + e, b[1] + e), fill=line)
-        if fill:
+        if fill and b[0] - a[0] > 2 * e and b[1] - a[1] > 2 * e:
             self.d.ellipse((a[0] + e, a[1] + e, b[0] - e, b[1] - e), fill=fill)
 
     def arch(self, x, y, w, h, fill):
@@ -552,9 +562,9 @@ def main():
             art = Art(pen)
             draw(art)
             save(art, os.path.join(target, f"find_{i:02}{name}.png"))
-        art = Art(.7, mac=True)
+        art = Art(FIND_PEN, mac=True)
         draw(art)
-        save(art, os.path.join(mac, f"find_{i:02}.png"), .76)
+        save(art, os.path.join(mac, f"find_{i:02}.png"), FIND_SIZE)
 
 
 if __name__ == "__main__":
