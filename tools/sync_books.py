@@ -6,6 +6,10 @@ import re
 import json
 import tempfile
 import argparse
+import posixpath
+import urllib.parse
+import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime
 import pala_planet
 import pala_upload
@@ -16,6 +20,9 @@ NOTES_DIR = os.path.join(SOURCE_DIR, "Notes")
 # The sync state lives in the sync folder itself, so every Mac (and the
 # Mac app as well as this script) sees the same state via pCloud.
 STATE_FILE = os.path.join(SOURCE_DIR, ".pala_state.json")
+# Books read to the end and covers for the Mac app, in the sync folder as well
+HISTORY_FILE = ".pala_history.json"
+COVER_DIR = ".pala_covers"
 # Older versions kept the state next to this script.
 LEGACY_STATE_FILES = [
     os.path.join(os.path.dirname(os.path.abspath(__file__)), ".pala_state.json"),
@@ -391,21 +398,143 @@ def shelf(port, planet, names=None):
         site = max((p for t, p in sites if t and (t == key or (len(t) > 24 and key.startswith(t)))), default=None)
         if permille is None or site == 1000:
             permille = site
-        books.append({"name": name, "permille": permille, "article": size is not None and size < ARTICLE_BYTES})
+        books.append({"name": name, "permille": permille, "article": size is not None and size < ARTICLE_BYTES, "bytes": size})
     return books
 
 
 def send_to_app(port, names=None):
-    """Reading planet and shelf for the Mac app. The sync never fails because of it."""
+    """Reading planet and shelf for the Mac app, also as the result. The sync never
+    fails because of it."""
     if not EVENTS:
-        return
+        return None, []
     planet = pala_planet.read_planet(port)
     if planet:
         emit("planet", planet=planet)
+    books = []
     try:
-        emit("books", books=shelf(port, planet, names))
+        books = shelf(port, planet, names)
+        emit("books", books=books)
     except Exception as e:
         print(f"Bücherregal konnte nicht gelesen werden: {e}")
+    return planet, books
+
+
+def is_daily_bible(name):
+    key = simplify_name(name)
+    return "bibelfuerheute" in key or "bibelheute" in key
+
+
+def book_key(name):
+    """The same for a book as .epub, .txt and as the title of a note (bookKey in the Mac app)."""
+    return simplify_name(re.sub(r"\.(txt|epub|md)$", "", os.path.basename(name), flags=re.I))
+
+
+def load_history():
+    """{"books": [{name, finished, article, bytes, hidden}], "seen": {key: permille}},
+    None if the file can't be read: then it must not be overwritten."""
+    path = os.path.join(SOURCE_DIR, HISTORY_FILE)
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            history = json.load(f)
+        return history if isinstance(history.get("books"), list) else None
+    except Exception:
+        return None
+
+
+def update_history(planet, books, removed=()):
+    """Keeps the books that were read to the end, with the day on which the sync noticed.
+
+    books: the shelf; removed: [(file name, bytes)] of books deleted on the Pala.
+    What was finished before there was a history has no date (None): it isn't known.
+    """
+    history = load_history()
+    if history is None:
+        print("Warnung: Leseliste ist nicht lesbar und bleibt unverändert")
+        return
+    first = not history
+    entries, seen = history.get("books", []), history.get("seen") or {}
+    before = json.dumps([entries, seen], sort_keys=True)
+    today = datetime.now().strftime("%Y-%m-%d")
+    known = {book_key(e["name"]) for e in entries if isinstance(e, dict) and e.get("name")}
+
+    def add(name, size, article, date):
+        key = book_key(name)
+        if not key or key in known or is_daily_bible(name):
+            return
+        known.add(key)
+        entries.append({"name": name, "finished": date, "article": bool(article), "bytes": size})
+        if date:
+            print(f"    In die Leseliste eingetragen: {name}")
+
+    finished_sites = [s["title"] for s in planet["sites"] if s["permille"] >= 1000] if planet else []
+
+    def site_finished(key):
+        return any(s == key or (len(s) > 24 and key.startswith(s)) for s in map(simplify_name, finished_sites))
+
+    for book in books:
+        key = book_key(book["name"])
+        if (book["permille"] or 0) >= 1000:
+            add(book["name"], book.get("bytes"), book["article"], None if first else today)
+        elif book["permille"] is not None:
+            seen[key] = book["permille"]
+    for name, size in removed:
+        key = book_key(name)
+        article = size is not None and size < ARTICLE_BYTES
+        # Deleted although it was clearly not read to the end
+        if planet and not article and not site_finished(key) and seen.get(key, 1000) < 900:
+            continue
+        add(name, size, article, today)
+    # Finished books of the reading planet that are no longer on the Pala
+    names = [b["name"] for b in books] + [e["name"] for e in entries if isinstance(e, dict) and e.get("name")]
+    for title in finished_sites:
+        key = simplify_name(title)
+        if key and not any(k == key or (len(key) > 24 and k.startswith(key)) for k in map(book_key, names)):
+            add(title, None, False, None if first else today)
+
+    if not first and before == json.dumps([entries, seen], sort_keys=True):
+        return
+    path = os.path.join(SOURCE_DIR, HISTORY_FILE)
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"books": entries, "seen": seen}, f, ensure_ascii=False, indent=1)
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        print(f"Warnung: Leseliste konnte nicht gespeichert werden: {e}")
+
+
+def epub_cover(path):
+    """(bytes, extension) of the cover in an EPUB, None without one."""
+    with zipfile.ZipFile(path) as z:
+        container = ET.fromstring(z.read("META-INF/container.xml"))
+        opf_path = next(e.get("full-path") for e in container.iter() if e.tag.endswith("}rootfile"))
+        opf = ET.fromstring(z.read(opf_path))
+        items = [e for e in opf.iter() if e.tag.endswith("}item")]
+        meta = {e.get("content") for e in opf.iter() if e.tag.endswith("}meta") and e.get("name") == "cover"}
+        for item in sorted(items, key=lambda e: "cover-image" not in (e.get("properties") or "").split()):
+            kind = {"image/jpeg": "jpg", "image/png": "png"}.get(item.get("media-type"))
+            if kind and ("cover-image" in (item.get("properties") or "").split() or item.get("id") in meta):
+                href = urllib.parse.unquote(item.get("href"))
+                return z.read(posixpath.normpath(posixpath.join(posixpath.dirname(opf_path), href))), kind
+    return None
+
+
+def keep_epub_covers():
+    """Covers from the EPUBs in the sync folder, before these are deleted as read."""
+    folder = os.path.join(SOURCE_DIR, COVER_DIR)
+    for path in glob.glob(os.path.join(SOURCE_DIR, "**", "*.epub"), recursive=True):
+        target = os.path.join(folder, book_key(path))
+        if glob.glob(glob.escape(target) + ".*"):
+            continue
+        try:
+            cover = epub_cover(path)
+            if cover:
+                os.makedirs(folder, exist_ok=True)
+                with open(f"{target}.{cover[1]}", "wb") as f:
+                    f.write(cover[0])
+        except Exception as e:
+            print(f"    Kein Titelbild aus {os.path.basename(path)}: {e}")
 
 
 def run_planet(port=None):
@@ -414,7 +543,10 @@ def run_planet(port=None):
         emit("error", message="Kein Pala über USB gefunden.")
         return 1
     emit("step", name="Bücher und Leseplanet abholen")
-    send_to_app(port)
+    planet, books = send_to_app(port)
+    if os.path.isdir(SOURCE_DIR):
+        keep_epub_covers()
+        update_history(planet, books)
     emit("done", **STATS)
     return 0
 
@@ -451,7 +583,8 @@ def run_sync(port=None):
         pala_simple_set.add(simplify_name(os.path.basename(b)))
 
     emit("step", name="Bücher und Leseplanet abholen")
-    send_to_app(port, pala_books)
+    planet, books = send_to_app(port, pala_books)
+    keep_epub_covers()
 
     # Older firmware cuts off long names. Such a book is still on the Pala: without
     # this it would look "read" and its original would be deleted from pCloud.
@@ -488,6 +621,7 @@ def run_sync(port=None):
     # 3. AUTOMATISCHES LÖSCHEN IN PCLOUD (wenn auf Pala fertig gelesen/gelöscht):
     print("\n--- PRÜFE AUF AUF DEM PALA GELESENE / GELÖSCHTE BÜCHER ---")
     processed_removals = set()
+    removed = []
     for simple_name in list(local_files.keys()):
         filepath, expected_name = local_files[simple_name]
 
@@ -501,13 +635,21 @@ def run_sync(port=None):
         if simple_name in previous_pala_state and not on_pala(simple_name):
             print(f"--> Fertig gelesen! Lösche lokal aus pCloud: {os.path.basename(filepath)}")
             try:
+                try:
+                    size = len(pala_upload.stored_text(pala_upload.book_bytes(filepath)))
+                except Exception:
+                    size = None
                 if os.path.exists(filepath):
                     os.remove(filepath)
+                removed.append((os.path.basename(filepath), size))
                 processed_removals.add(filepath)
                 STATS["deleted_local"] += 1
                 emit("deleted_local", name=os.path.basename(filepath))
             except Exception as e:
                 print(f"    Fehler beim Löschen der pCloud-Datei: {e}")
+
+    if EVENTS:
+        update_history(planet, books, removed)
 
     # 4. LÖSCHEN AUF DEM PALA (wenn manuell aus pCloud gelöscht):
     print("\n--- PRÜFE AUF VOM MAC GELÖSCHTE BÜCHER ---")

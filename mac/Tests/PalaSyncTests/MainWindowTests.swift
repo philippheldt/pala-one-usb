@@ -25,7 +25,8 @@ final class MainWindowTests: XCTestCase {
     }
 
     /// Draws the window with example books. PALA_PICTURE: where to keep the picture.
-    func testWindowDraws() throws {
+    @MainActor
+    func testWindowDraws() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -58,8 +59,41 @@ final class MainWindowTests: XCTestCase {
         model.sourceFolder = URL(fileURLWithPath: "/tmp/books-articles")
         model.quoteStore.notesFolder = folder
         XCTAssertEqual(model.quoteStore.books.count, 1)
+        try Self.history.write(to: folder.appendingPathComponent(".pala_history.json"), atomically: true, encoding: .utf8)
+        model.library.searchCovers = false
+        model.library.folder = folder
+        // Real covers if there is a network
+        let covers = folder.appendingPathComponent(".pala_covers")
+        try FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+        if ProcessInfo.processInfo.environment["PALA_PICTURE"] != nil {
+            for title in ["Der Steppenwolf", "Feelgood Productivity", "Walden", "Momo", "Faust", "Die Verwandlung", "Gibt es dieses Buch wirklich nicht"] {
+                do {
+                    let data = try await CoverSearch.find(title)
+                    print("COVER \(title): \(data?.count ?? 0) Bytes")
+                    try data?.write(to: covers.appendingPathComponent("\(bookKey(title)).jpg"))
+                } catch { print("COVER \(title): \(error)") }
+            }
+        }
+        model.library.reload()
+        try picture(MainView(), model, "PALA_PICTURE")
+        try picture(MainView(selection: "year:2026"), model, "PALA_YEAR_PICTURE")
+    }
 
-        let view = NSHostingView(rootView: MainView().environmentObject(model).environmentObject(model.quoteStore))
+    private static let history = """
+    {"seen": {"x": 1}, "books": [
+     {"name": "Momo.txt", "finished": "2026-01-18", "article": false, "bytes": 420000},
+     {"name": "Faust.txt", "finished": "2026-03-02", "article": false, "bytes": 210000},
+     {"name": "Die Verwandlung.epub", "finished": "2026-03-21", "article": false, "bytes": 130000},
+     {"name": "Ein langer Artikel.txt", "finished": "2026-05-04", "article": true, "bytes": 12000},
+     {"name": "Ausgelesen.txt", "finished": "2026-11-12", "article": false, "bytes": 380000},
+     {"name": "Früher.txt", "finished": null, "article": false, "bytes": null},
+     {"name": "Weg.txt", "finished": "2026-02-02", "article": false, "bytes": 1, "hidden": true}]}
+    """
+
+    @MainActor
+    private func picture(_ main: MainView, _ model: SyncModel, _ variable: String) throws {
+        let view = NSHostingView(rootView: main.environmentObject(model)
+            .environmentObject(model.quoteStore).environmentObject(model.library))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -70,7 +104,7 @@ final class MainWindowTests: XCTestCase {
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         XCTAssertNotNil(bitmap.representation(using: .jpeg, properties: [:]))
-        if let path = ProcessInfo.processInfo.environment["PALA_PICTURE"] {
+        if let path = ProcessInfo.processInfo.environment[variable] {
             // The planet is a web page: only a picture of the screen shows it
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

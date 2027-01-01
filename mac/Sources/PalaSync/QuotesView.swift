@@ -3,18 +3,21 @@ import AppKit
 
 struct QuotesView: View {
     @EnvironmentObject var store: QuoteStore
-    @Binding var selection: URL?
+    @EnvironmentObject var model: SyncModel
+    @EnvironmentObject var library: Library
+    @Binding var selection: String?
     @Binding var search: String
 
-    private var selectedBook: BookNotes? {
-        store.books.first { $0.url == selection } ?? store.books.first
+    private var sections: LibrarySections {
+        LibrarySections(notes: store.books, read: library.read, shelf: model.books)
     }
 
     var body: some View {
+        let sections = self.sections
         HStack(spacing: 0) {
-            sidebar
+            sidebar(sections)
                 .frame(width: 224)
-            detail
+            detail(sections)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minHeight: 280)
@@ -26,13 +29,23 @@ struct QuotesView: View {
         } message: {
             Text(store.errorMessage ?? "")
         }
+        .background {
+            Color.clear.alert("Hinweis", isPresented: Binding(
+                get: { library.errorMessage != nil },
+                set: { if !$0 { library.errorMessage = nil } }
+            )) {
+                Button("OK") { library.errorMessage = nil }
+            } message: {
+                Text(library.errorMessage ?? "")
+            }
+        }
     }
 
-    private var sidebar: some View {
+    private func sidebar(_ sections: LibrarySections) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Look.quiet)
-                TextField("In allen Zitaten suchen", text: $search)
+                TextField("Bücher und Zitate suchen", text: $search)
                     .textFieldStyle(.plain)
                     .font(Look.font(11.5, .regular))
                 if !search.isEmpty {
@@ -48,7 +61,18 @@ struct QuotesView: View {
 
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(store.books) { row($0) }
+                    if !sections.onPala.isEmpty {
+                        heading("Auf dem Pala")
+                        ForEach(sections.onPala) { row($0, sections) }
+                    }
+                    ForEach(sections.years, id: \.year) { year in
+                        yearRow(year, sections)
+                        ForEach(year.items) { row($0, sections) }
+                    }
+                    if !sections.undated.isEmpty {
+                        heading("Ohne Lesedatum")
+                        ForEach(sections.undated) { row($0, sections) }
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
@@ -56,20 +80,52 @@ struct QuotesView: View {
         }
     }
 
-    private func row(_ book: BookNotes) -> some View {
-        let selected = search.isEmpty && book.url == selectedBook?.url
-        return Button {
+    private func heading(_ text: String) -> some View {
+        Text(text)
+            .font(Look.font(11, .semibold))
+            .foregroundStyle(Look.quiet)
+            .padding(.horizontal, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Opens the statistics of the year.
+    private func yearRow(_ year: LibrarySections.Year, _ sections: LibrarySections) -> some View {
+        line("Gelesen \(String(year.year))", image: "chart.bar.fill", count: year.items.count,
+             selected: isSelected(year.id, sections)) { selection = year.id }
+            .padding(.top, 10)
+            .help("Statistik \(String(year.year)) zeigen")
+    }
+
+    private func row(_ item: LibraryItem, _ sections: LibrarySections) -> some View {
+        line(item.title, count: item.notes?.quotes.count ?? 0, selected: isSelected(item.id, sections)) { selection = item.id }
+            .contextMenu {
+                if let notes = item.notes { Button("Im Finder zeigen") { store.revealInFinder(notes) } }
+                if !item.article { CoverMenu(name: item.name) }
+            }
+    }
+
+    private func isSelected(_ id: String, _ sections: LibrarySections) -> Bool {
+        search.isEmpty && id == sections.valid(selection)
+    }
+
+    private func line(_ title: String, image: String? = nil, count: Int, selected: Bool, open: @escaping () -> Void) -> some View {
+        Button {
             search = ""
-            selection = book.url
+            open()
         } label: {
-            HStack(spacing: 8) {
-                Text(book.title)
-                    .font(Look.font(11.5, selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Look.leaf : Look.text)
+            HStack(spacing: 6) {
+                if let image { Image(systemName: image).font(.system(size: 9)).foregroundStyle(Look.leaf) }
+                Text(title)
+                    .font(Look.font(image == nil ? 11.5 : 11, selected || image != nil ? .semibold : .regular))
+                    .foregroundStyle(selected || image != nil ? Look.leaf : Look.text)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                 Spacer(minLength: 0)
-                Text("\(book.quotes.count)").font(Look.font(11)).foregroundStyle(selected ? Look.leaf : Look.quiet)
+                if count > 0 {
+                    Text("\(count)").font(Look.font(11)).foregroundStyle(selected ? Look.leaf : Look.quiet)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -77,27 +133,28 @@ struct QuotesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(book.title), \(book.quotes.count) Zitate")
+        .accessibilityLabel(image == nil ? "\(title), \(count) Zitate" : "\(title), \(count) Texte")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .contextMenu {
-            Button("Im Finder zeigen") { store.revealInFinder(book) }
-        }
     }
 
     @ViewBuilder
-    private var detail: some View {
-        if store.books.isEmpty {
+    private func detail(_ sections: LibrarySections) -> some View {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        if !query.isEmpty {
+            SearchResultsView(query: query)
+        } else if let id = sections.valid(selection) {
+            if let year = sections.years.first(where: { $0.id == id }) {
+                YearView(year: year) { selection = $0 }.id(id)
+            } else if let item = sections.item(id) {
+                BookQuotesView(item: item).id(id)
+            }
+        } else {
             EmptyStateView(
                 title: "Noch keine Zitate",
                 message: store.notesFolder == nil
                     ? "Wähle zuerst einen Sync-Ordner."
                     : "Halte beim Lesen die Taste lange gedrückt, um eine Seite als Zitat zu speichern. Nach dem nächsten Sync erscheint sie hier."
             )
-        } else if !search.trimmingCharacters(in: .whitespaces).isEmpty {
-            SearchResultsView(query: search.trimmingCharacters(in: .whitespaces))
-        } else if let book = selectedBook {
-            BookQuotesView(book: book)
-                .id(book.url)
         }
     }
 }
@@ -121,26 +178,33 @@ struct EmptyStateView: View {
 }
 
 struct BookQuotesView: View {
-    let book: BookNotes
+    @EnvironmentObject var library: Library
+    let item: LibraryItem
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title)
-                        .font(Look.font(19, .semibold))
-                        .textSelection(.enabled)
-                    Text(subtitle)
-                        .font(Look.font(11.5, .regular))
-                        .foregroundStyle(Look.quiet)
+                HStack(alignment: .bottom, spacing: 16) {
+                    if let image = library.covers[bookKey(item.name)], !item.article {
+                        BookFace(file: item.name, article: false, quotes: 0, image: image)
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(Look.font(19, .semibold))
+                            .textSelection(.enabled)
+                        Text(subtitle)
+                            .font(Look.font(11.5, .regular))
+                            .foregroundStyle(Look.quiet)
+                        ReadDateButton(item: item).padding(.leading, -10)
+                    }
                 }
                 .padding(.bottom, 4)
 
-                if book.quotes.isEmpty {
-                    Text("Keine Zitate in dieser Datei.").font(Look.font(13, .regular)).foregroundStyle(Look.quiet)
-                }
-                ForEach(book.sortedQuotes) { quote in
-                    QuoteCard(book: book, quote: quote)
+                if let notes = item.notes {
+                    ForEach(notes.sortedQuotes) { quote in
+                        QuoteCard(book: notes, quote: quote)
+                    }
                 }
             }
             .padding(.horizontal, 32)
@@ -152,11 +216,52 @@ struct BookQuotesView: View {
     }
 
     private var subtitle: String {
-        let n = book.quotes.count
-        var s = n == 1 ? "1 Zitat" : "\(n) Zitate"
-        let withNotes = book.quotes.filter { !$0.note.isEmpty }.count
-        if withNotes > 0 { s += " · \(withNotes) mit Notiz" }
-        return s
+        let quotes = item.notes?.quotes ?? []
+        var parts = [quotes.isEmpty ? "Keine Zitate" : quotes.count == 1 ? "1 Zitat" : "\(quotes.count) Zitate"]
+        let withNotes = quotes.filter { !$0.note.isEmpty }.count
+        if withNotes > 0 { parts.append("\(withNotes) mit Notiz") }
+        if let pages = item.read?.pages, pages > 0 { parts.append("etwa \(pages) Seiten") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Says when the book was read, a click changes it.
+struct ReadDateButton: View {
+    @EnvironmentObject var library: Library
+    let item: LibraryItem
+    @State private var open = false
+    @State private var date = Date()
+
+    var body: some View {
+        Button(item.read.map { $0.dateText.map { "Gelesen am \($0)" } ?? "Lesedatum eintragen …" } ?? "Als gelesen eintragen …") {
+            date = item.read?.date ?? Date()
+            open = true
+        }
+        .buttonStyle(LookButton())
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                DatePicker("Gelesen am", selection: $date, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+                HStack {
+                    if item.read != nil {
+                        Button("Aus der Leseliste nehmen") {
+                            open = false
+                            library.remove(item.name)
+                        }
+                        .buttonStyle(LookButton())
+                    }
+                    Spacer()
+                    Button("Sichern") {
+                        open = false
+                        library.setFinished(item.name, date, like: item.shelf)
+                    }
+                    .buttonStyle(LookButton(main: true))
+                }
+            }
+            .environment(\.locale, Locale(identifier: "de_DE"))
+            .padding(14)
+        }
     }
 }
 
@@ -167,6 +272,7 @@ struct SearchResultsView: View {
     private var results: [(BookNotes, [Quote])] {
         store.books.compactMap { book in
             let hits = book.sortedQuotes.filter {
+                book.title.localizedCaseInsensitiveContains(query) ||
                 $0.text.localizedCaseInsensitiveContains(query) ||
                 $0.note.localizedCaseInsensitiveContains(query)
             }
@@ -177,7 +283,7 @@ struct SearchResultsView: View {
     var body: some View {
         let res = results
         if res.isEmpty {
-            EmptyStateView(title: "Nichts gefunden", message: "Kein Zitat und keine Notiz enthält „\(query)“.")
+            EmptyStateView(title: "Nichts gefunden", message: "Kein Buch mit Zitaten, kein Zitat und keine Notiz enthält „\(query)“.")
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {

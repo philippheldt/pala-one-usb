@@ -32,6 +32,7 @@ final class SyncModel: ObservableObject {
     var onConnect: (() -> Void)?
 
     let quoteStore = QuoteStore()
+    let library = Library()
 
     private enum Keys {
         static let folder = "sourceFolder"
@@ -80,6 +81,8 @@ final class SyncModel: ObservableObject {
 
         quoteStore.notesFolder = sourceFolder?.appendingPathComponent("Notes")
 
+        library.folder = sourceFolder
+
         // Do not auto-sync just because the app was started while the Pala
         // is already plugged in; only react to plugging it in.
         deviceConnected = !Self.serialPorts().isEmpty
@@ -98,6 +101,14 @@ final class SyncModel: ObservableObject {
         if isSyncing { return currentStep.isEmpty ? "Synchronisiere …" : "Synchronisiere: \(currentStep)" }
         if sourceFolder == nil { return "Kein Sync-Ordner gewählt" }
         return deviceConnected ? "Pala verbunden" : "Pala nicht verbunden"
+    }
+
+    /// The reading list as the sync left it, and covers for all books in the window.
+    func refreshLibrary() {
+        library.reload()
+        let articles = Set((books.filter(\.article).map(\.file) + library.read.filter(\.article).map(\.name)).map(bookKey))
+        let names = books.map(\.file) + library.read.map(\.name)
+        library.wantCovers(names.filter { !articles.contains(bookKey($0)) && !bookKey($0).contains("bibelfuerheute") })
     }
 
     // MARK: - USB monitoring
@@ -146,6 +157,8 @@ final class SyncModel: ObservableObject {
             sourceFolder = url
             UserDefaults.standard.set(url.path, forKey: Keys.folder)
             quoteStore.notesFolder = url.appendingPathComponent("Notes")
+            library.folder = url
+            refreshLibrary()
         }
     }
 
@@ -321,6 +334,7 @@ final class SyncModel: ObservableObject {
         outputPipe = nil
         isSyncing = false
         quoteStore.reload()
+        refreshLibrary()
         currentStep = ""
         progress = nil
         if planetOnly { return }

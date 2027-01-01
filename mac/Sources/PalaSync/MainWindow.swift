@@ -9,6 +9,7 @@ enum MainWindow {
     /// `activate: false` brings it up without taking the keyboard from the app in use.
     static func show(model: SyncModel, activate: Bool = true) {
         model.quoteStore.reload()
+        model.refreshLibrary()
         if window == nil {
             let w = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
@@ -22,7 +23,8 @@ enum MainWindow {
             w.appearance = NSAppearance(named: .aqua)
             w.titlebarAppearsTransparent = true
             w.backgroundColor = .white
-            w.contentView = NSHostingView(rootView: MainView().environmentObject(model).environmentObject(model.quoteStore))
+            w.contentView = NSHostingView(rootView: MainView().environmentObject(model)
+                .environmentObject(model.quoteStore).environmentObject(model.library))
             w.setFrameAutosaveName("PalaHauptfenster")
             if !w.setFrameUsingName("PalaHauptfenster") { w.center() }
             window = w
@@ -45,6 +47,7 @@ struct ShelfBook: Identifiable, Equatable {
     let permille: Int?
     /// A short text: no building on the reading planet.
     let article: Bool
+    var bytes: Int?
 
     var title: String { SyncModel.prettyName(file) }
     var percent: Int? { permille.map { $0 / 10 } }
@@ -57,7 +60,7 @@ struct ShelfBook: Identifiable, Equatable {
         let books = list.enumerated().compactMap { index, item -> ShelfBook? in
             guard let name = item["name"] as? String else { return nil }
             return ShelfBook(id: index, file: name, permille: item["permille"] as? Int,
-                              article: item["article"] as? Bool ?? false)
+                              article: item["article"] as? Bool ?? false, bytes: item["bytes"] as? Int)
         }
         func rank(_ b: ShelfBook) -> Int { b.finished ? -1 : (b.permille ?? 0) }
         return books.sorted {
@@ -71,7 +74,9 @@ struct ShelfBook: Identifiable, Equatable {
 struct MainView: View {
     @EnvironmentObject var model: SyncModel
     @EnvironmentObject var store: QuoteStore
-    @State private var selection: URL?
+    @EnvironmentObject var library: Library
+    /// Key of a book, or "year:2026"
+    @State var selection: String?
     @State private var search = ""
 
     var body: some View {
@@ -80,7 +85,7 @@ struct MainView: View {
             HStack(alignment: .bottom, spacing: 0) {
                 ShelfView(books: model.books, notes: store.books) { note in
                     search = ""
-                    selection = note.url
+                    selection = note.key
                 }
                 PlanetView(planet: model.planetJSON)
                     .frame(width: PlanetView.size.width, height: PlanetView.size.height)
@@ -130,6 +135,8 @@ struct MainView: View {
                 get: { model.launchAtLogin },
                 set: { model.setLaunchAtLogin($0) }
             ))
+            Toggle("Titelbilder suchen", isOn: $library.searchCovers)
+                .help("Sucht fehlende Titelbilder bei Apple Books und Open Library. Dafür wird nur der Buchtitel gesendet.")
             Spacer()
             Button { model.chooseFolder() } label: {
                 Label(model.sourceFolder?.lastPathComponent ?? "Ordner wählen …", systemImage: "folder")
@@ -149,6 +156,7 @@ struct MainView: View {
 
 /// The books on the Pala, and the articles as sheets next to them.
 struct ShelfView: View {
+    @EnvironmentObject var library: Library
     let books: [ShelfBook]
     let notes: [BookNotes]
     let open: (BookNotes) -> Void
@@ -181,22 +189,59 @@ struct ShelfView: View {
 
     private func group(_ books: [ShelfBook]) -> some View {
         ForEach(books) { book in
-            let note = notes.first { $0.source == book.file }
+            let note = notes.first { $0.key == bookKey(book.file) }
             Button { if let note { open(note) } } label: {
-                BookCover(book: book, quotes: note?.quotes.count ?? 0)
+                BookCover(book: book, quotes: note?.quotes.count ?? 0, image: library.covers[bookKey(book.file)])
             }
             .buttonStyle(.plain)
+            .contextMenu { if !book.article { CoverMenu(name: book.file) } }
             .help((book.article ? "Artikel: " : "") + book.title + (note == nil ? "" : " – Zitate zeigen"))
         }
     }
 }
 
-/// Drawn like the buildings on the planet: plain colours with an outline in a darker
-/// tone of the same colour.
+/// A book on the shelf with its progress below.
 struct BookCover: View {
-    static let captionHeight: CGFloat = 26
     let book: ShelfBook
     let quotes: Int
+    let image: NSImage?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            BookFace(file: book.file, article: book.article, quotes: quotes, image: image)
+            ZStack { caption }   // keeps its height when there's nothing to say
+                .padding(.top, 3)
+                .frame(width: BookFace.width, height: 26)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((book.article ? "Artikel: " : "") + book.title + (book.percent.map { ", \($0) Prozent gelesen" } ?? ""))
+    }
+
+    @ViewBuilder
+    private var caption: some View {
+        if book.finished {
+            Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Color(hex: 0xf1990e))
+        } else if let percent = book.percent {
+            HStack(spacing: 5) {
+                LookBar(value: Double(percent) / 100, track: Look.mint, fill: Look.ground).frame(width: 38, height: 4)
+                Text("\(percent) %").font(Look.font(9.5)).foregroundStyle(Look.quiet).fixedSize()
+            }
+        }
+    }
+}
+
+/// The real cover if there is one. Otherwise drawn like the buildings on the planet:
+/// plain colours with an outline in a darker tone of the same colour.
+struct BookFace: View {
+    static let width: CGFloat = 80
+    static let height: CGFloat = 108
+    let file: String
+    let article: Bool
+    let quotes: Int
+    let image: NSImage?
+
+    private var title: String { SyncModel.prettyName(file) }
 
     private struct Paint { let line, fill, text: Color }
 
@@ -210,25 +255,30 @@ struct BookCover: View {
 
     /// The same book always gets the same colour.
     private var paint: Paint {
-        let sum = book.file.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF }
+        let sum = file.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF }
         return Self.paints[sum % Self.paints.count]
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if book.article { sheet } else { cover }
-            ZStack { caption }   // keeps its height when there's nothing to say
-                .padding(.top, 3)
-                .frame(width: 80, height: Self.captionHeight)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel((book.article ? "Artikel: " : "") + book.title + (book.percent.map { ", \($0) Prozent gelesen" } ?? ""))
+        if article { sheet } else if let image { photo(image) } else { cover }
+    }
+
+    private func photo(_ image: NSImage) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.black.opacity(0.15), lineWidth: 0.5))
+            .overlay(alignment: .bottomTrailing) {
+                if quotes > 0 { count(Look.leaf).background(Capsule().fill(.white)).padding(3) }
+            }
+            .frame(width: Self.width, height: Self.height, alignment: .bottom)
     }
 
     private var cover: some View {
         VStack(spacing: 1.5) {
-            Text(book.title)
+            Text(title)
                 .font(Look.font(9, .semibold))
                 .foregroundStyle(paint.text)
                 .multilineTextAlignment(.leading)
@@ -246,11 +296,11 @@ struct BookCover: View {
         .clipShape(RoundedRectangle(cornerRadius: 3))
         .padding(1.5)
         .background(RoundedRectangle(cornerRadius: 4.5).fill(paint.line))
-        .frame(width: 80, height: 108)
+        .frame(width: Self.width, height: Self.height)
     }
 
     private var sheet: some View {
-        Text(book.title)
+        Text(title)
             .font(Look.font(8.5, .semibold))
             .foregroundStyle(Color(hex: 0x394447))
             .multilineTextAlignment(.leading)
@@ -279,16 +329,17 @@ struct BookCover: View {
             .padding(5)
         }
     }
+}
 
-    @ViewBuilder
-    private var caption: some View {
-        if book.finished {
-            Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Color(hex: 0xf1990e))
-        } else if let percent = book.percent {
-            HStack(spacing: 5) {
-                LookBar(value: Double(percent) / 100, track: Look.mint, fill: Look.ground).frame(width: 38, height: 4)
-                Text("\(percent) %").font(Look.font(9.5)).foregroundStyle(Look.quiet).fixedSize()
-            }
+/// For the right mouse button on a book.
+struct CoverMenu: View {
+    @EnvironmentObject var library: Library
+    let name: String
+
+    var body: some View {
+        Button("Titelbild wählen …") { library.chooseCover(name) }
+        if library.covers[bookKey(name)] != nil {
+            Button("Titelbild entfernen") { library.removeCover(name) }
         }
     }
 }

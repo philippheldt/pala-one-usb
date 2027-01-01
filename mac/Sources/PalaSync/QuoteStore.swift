@@ -8,6 +8,7 @@ struct BookNotes: Identifiable, Equatable {
     var source: String?
     var quotes: [Quote]
     var modified: Date
+    var key: String { bookKey(source ?? QuoteStore.fileTitle(url)) }
 
     var sortedQuotes: [Quote] {
         quotes.sorted { a, b in
@@ -55,7 +56,7 @@ final class QuoteStore: ObservableObject {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 
-    private static func fallbackTitle(_ url: URL) -> String {
+    static func fileTitle(_ url: URL) -> String {
         var name = url.deletingPathExtension().lastPathComponent
         if name.hasPrefix("Note_") { name = String(name.dropFirst(5)) }
         return name
@@ -65,7 +66,7 @@ final class QuoteStore: ObservableObject {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let doc = NoteDocument.parse(String(decoding: data, as: UTF8.self))
         return BookNotes(url: url,
-                         title: SyncModel.prettyTitle(doc.title ?? Self.fallbackTitle(url)),
+                         title: SyncModel.prettyTitle(doc.title ?? Self.fileTitle(url)),
                          source: doc.source,
                          quotes: doc.quotes,
                          modified: Self.modDate(url))
