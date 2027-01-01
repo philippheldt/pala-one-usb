@@ -25,6 +25,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .thing { position: absolute; background-size: 500px 500px; animation: drift 9s ease-in-out infinite alternate; }
 /* Cuts off what else is in the picture */
 .cloud1, .cloud2, .moon { clip-path: circle(48%); }
+/* The pictures have them upright only at their old place around the planet */
+.cloud1 { rotate: -67deg; }
+.cloud2 { rotate: 47deg; }
 .plane { clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 100%); }
 @keyframes drift { from { transform: translate(-4px, 3px) rotate(-3deg); } to { transform: translate(5px, -4px) rotate(4deg); } }
 .star { position: absolute; width: 14px; height: 14px; background: #ffd15e; animation: twinkle 4s ease-in-out infinite;

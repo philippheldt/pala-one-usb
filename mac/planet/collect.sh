@@ -9,7 +9,7 @@ ART="$TOOLS/feedbackplanet/assets/planet_assets"
 
 mkdir -p "$1/art/buildings" "$1/art/planets" "$1/art/plants" "$1/art/sky"
 cp "$HERE/index.html" "$HERE/planet.css" "$HERE/planet.js" "$HERE/planet-data.js" "$1/"
-cp "$ART"/buildings/*.png "$TOOLS"/planet_landmarks/*.png "$1/art/buildings/"
+cp "$ART"/buildings/*.png "$TOOLS"/planet_landmarks/mac/*.png "$1/art/buildings/"
 for p in magr vebl saye nebl mobl mapu; do cp "$ART/planets/$p.png" "$1/art/planets/"; done
 cp "$ART"/trees_front/tree/*.png "$ART"/trees_front/bush/*.png "$1/art/plants/"
 cp "$ART"/sky/*.png "$1/art/sky/"

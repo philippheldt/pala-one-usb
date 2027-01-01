@@ -15,7 +15,7 @@ const WORLDS = [
   { planet: "mapu" },
 ];
 // Where things of the sky sit and how much has to be built first (drawPlanetSky)
-const SKY_AT = [[52, 98, 2], [452, 86, 6], [44, 412, 12], [456, 418, 20], [508, 250, 30]];
+const SKY_AT = [[122, 92, 2], [392, 122, 6], [78, 372, 12], [418, 392, 20], [462, 262, 30]];
 const STARS = [[118, 36], [388, 28], [-14, 226], [502, 158], [110, 462], [384, 466]];
 
 const $ = id => document.getElementById(id);
@@ -140,8 +140,12 @@ function draw() {
   layer(surface, `art/planets/${style.planet}.png`, 0, `${world}/planet`).style.filter = style.filter || "";
   sites.forEach((site, k) => {
     if (site.green[3] !== null) layer(surface, `art/plants/${DATA.bushes[site.green[3]]}.png`, k * 60, `${world}/${k}/bush`);
+    // Small things stand beside the building, not in front of it
+    const box = DATA.buildings[site.building]?.[2][Math.max(1, site.stage) - 1] || [235, 0, 265];
+    const beside = width => Math.min(21, (width + 21) / 1.9);
+    const right = beside(box[2] - 250), left = beside(250 - box[0]);
     site.finds.forEach((find, f) => {
-      if (find < DATA.finds.length) layer(surface, `art/buildings/find_${String(find).padStart(2, "0")}l.png`, k * 60 + [14, -15, 23][f], `${world}/${k}/find${find}`);
+      if (find < DATA.finds.length) layer(surface, `art/buildings/find_${String(find).padStart(2, "0")}.png`, k * 60 + [right, -left, right + 14][f], `${world}/${k}/find${find}`);
     });
   });
 

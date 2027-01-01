@@ -478,16 +478,20 @@ FANTASY = [("nsh", "Schwarzwaldhaus", black_forest_house), ("ngh", "Grachtenhäu
            ("nka", "Kapelle", chapel), ("nlh", "Landhaus", cottage)]
 
 
-# ---- Finds: small things, at most 46 units high, standing on the ground (y = 0)
+# ---- Finds: small things, at most 46 units high, standing on the ground (y = 0).
+# a.tone(e-paper, Mac): the e-paper needs white areas, the Mac app shows real colours.
+YELLOW, ORANGE, LEMON, PINK, LILAC, PURE, STONE, WOOD, FOX, TEAL = (
+    "#ffd15e", "#f5923e", "#ffe48a", "#f2859b", "#a78bd0", "#fffffe", "#c3cdd1", "#b98256", "#e8793a", "#4f9fb0")
 
 def cat(a):
-    a.line([(12, 4), (21, 9), (19, 21)], O_DARK, 5)
-    a.poly([(-9, 0), (13, 0), (11, 18), (-5, 24)], O_DARK, O_DARK, 3)
-    a.oval(-6, 27, 9, 8, O_DARK, O_DARK, 2)
-    a.poly([(-15, 28), (-13, 41), (-6, 34)], O_DARK, O_DARK, 2)
-    a.poly([(3, 28), (1, 41), (-6, 34)], O_DARK, O_DARK, 2)
+    COAT, EYES = a.tone(O_DARK, "#5b4a6b"), a.tone(WHITE, YELLOW)
+    a.line([(12, 4), (21, 9), (19, 21)], COAT, 5)
+    a.poly([(-9, 0), (13, 0), (11, 18), (-5, 24)], COAT, COAT, 3)
+    a.oval(-6, 27, 9, 8, COAT, COAT, 2)
+    a.poly([(-15, 28), (-13, 41), (-6, 34)], COAT, COAT, 2)
+    a.poly([(3, 28), (1, 41), (-6, 34)], COAT, COAT, 2)
     for x in (-10, -3):
-        a.oval(x, 28, 1.3, 1.6, WHITE, WHITE, 1.5)
+        a.oval(x, 28, 1.3, 1.6, EYES, EYES, 1.5)
 
 
 def dog(a):
@@ -502,9 +506,9 @@ def dog(a):
 
 
 def duck(a):
-    a.poly([(-18, 14), (-2, 18), (18, 22), (14, 4), (4, 0), (-10, 0)], WHITE, O_DARK, 4)
-    a.oval(-13, 25, 8, 8, WHITE, O_DARK, 4)
-    a.poly([(-21, 26), (-31, 22), (-20, 20)], RED, O_DARK, 3)
+    a.poly([(-18, 14), (-2, 18), (18, 22), (14, 4), (4, 0), (-10, 0)], a.tone(WHITE, YELLOW), O_DARK, 4)
+    a.oval(-13, 25, 8, 8, a.tone(WHITE, YELLOW), O_DARK, 4)
+    a.poly([(-21, 26), (-31, 22), (-20, 20)], a.tone(RED, ORANGE), O_DARK, 3)
     a.oval(-15, 27, 1, 1, O_DARK, O_DARK, 2)
     a.line([(-2, 11), (9, 11)], O_DARK, 3.5)
 
@@ -516,31 +520,31 @@ def hedgehog(a):
         r = 24 if i % 2 else 18
         pts.append((r * math.cos(t) + 2, 2 + r * math.sin(t)))
     pts += [(-16, 2)]
-    a.poly(pts, BROWN, O_DARK, 4)
-    a.poly([(-8, 0), (-8, 21), (-31, 3), (-31, 0)], WHITE, O_DARK, 4)
+    a.poly(pts, a.tone(BROWN, "#8a6244"), O_DARK, 4)
+    a.poly([(-8, 0), (-8, 21), (-31, 3), (-31, 0)], a.tone(WHITE, PEACH), O_DARK, 4)
     a.oval(-15, 9, 1.4, 1.4, O_DARK, O_DARK, 1.5)
     a.oval(-31, 3, 1.5, 1.5, O_DARK, O_DARK, 2)
 
 
 def flowers(a):
-    for x, h in ((-14, 20), (0, 30), (14, 18)):
+    for x, h, petal in ((-14, 20, PINK), (0, 30, YELLOW), (14, 18, LILAC)):
         a.line([(x, 0), (x, h)], O_GREEN, 4)
         for t in range(0, 360, 72):
-            a.oval(x + 5 * math.cos(math.radians(t + 18)), h + 5 * math.sin(math.radians(t + 18)), 3, 3, WHITE, O_DARK, 3)
-        a.oval(x, h, 2, 2, O_DARK, O_DARK, 2)
+            a.oval(x + 5 * math.cos(math.radians(t + 18)), h + 5 * math.sin(math.radians(t + 18)), 3, 3, a.tone(WHITE, petal), a.tone(O_DARK, petal), 3)
+        a.oval(x, h, 2, 2, a.tone(O_DARK, ORANGE), a.tone(O_DARK, ORANGE), 2)
 
 
 def bench(a):
     for x in (-17, 17):
         a.line([(x, 0), (x, 28)], O_DARK, 4.5)
     for y in (14, 22, 30):
-        a.line([(-24, y), (24, y)], O_DARK, 5 if y == 14 else 4.5)
+        a.line([(-24, y), (24, y)], a.tone(O_DARK, WOOD), 5 if y == 14 else 4.5)
 
 
 def lamp(a):
     a.line([(0, 0), (0, 30)], O_DARK, 5)
     a.line([(-7, 0), (7, 0)], O_DARK, 5)
-    a.poly([(-5, 30), (5, 30), (9, 42), (-9, 42)], WHITE, O_DARK, 4)
+    a.poly([(-5, 30), (5, 30), (9, 42), (-9, 42)], a.tone(WHITE, YELLOW), O_DARK, 4)
     a.poly([(-11, 43), (11, 43), (0, 49)], O_DARK, O_DARK, 3)
 
 
@@ -552,31 +556,31 @@ def mailbox(a):
 
 
 def toadstool(a):
-    a.poly([(-7, 0), (7, 0), (5, 18), (-5, 18)], WHITE, O_DARK, 4)
+    a.poly([(-7, 0), (7, 0), (5, 18), (-5, 18)], a.tone(WHITE, "#ffe9bd"), O_DARK, 4)
     a.poly(arc(0, 17, 21, 0, 180, 20, 21), RED, O_DARK, 4)
     for x, y in ((-10, 24), (2, 31), (11, 23)):
-        a.oval(x, y, 2.5, 2.5, WHITE, WHITE, 2)
+        a.oval(x, y, 2.5, 2.5, *[a.tone(WHITE, PURE)] * 2, 2)
 
 
 def sheep(a):
     for x in (-8, 10):
         a.line([(x, 0), (x, 10)], O_DARK, 5)
     for x, y in ((-10, 16), (0, 12), (11, 14), (16, 21), (8, 28), (-3, 29), (-11, 24)):
-        a.oval(x, y, 7, 7, WHITE, O_DARK, 4)
-    a.oval(2, 20, 11, 8, WHITE, WHITE, 1)
+        a.oval(x, y, 7, 7, a.tone(WHITE, "#fff4dc"), O_DARK, 4)
+    a.oval(2, 20, 11, 8, *[a.tone(WHITE, "#fff4dc")] * 2, 1)
     a.oval(-20, 24, 6, 8, O_DARK, O_DARK, 2)
-    a.oval(-22, 26, 1, 1, WHITE, WHITE, 1.5)
+    a.oval(-22, 26, 1, 1, *[a.tone(WHITE, PURE)] * 2, 1.5)
 
 
 def books(a):
     a.box(-22, 0, 20, 11, RED, O_DARK, 4)
-    a.box(-17, 11, 23, 21, WHITE, O_DARK, 4)
-    a.box(-20, 21, 16, 32, BROWN, O_DARK, 4)
+    a.box(-17, 11, 23, 21, a.tone(WHITE, YELLOW), O_DARK, 4)
+    a.box(-20, 21, 16, 32, a.tone(BROWN, TEAL), O_DARK, 4)
     a.line([(-9, 13), (-9, 19)], O_DARK, 3)
 
 
 def snail(a):
-    a.poly([(-26, 0), (22, 0), (15, 8), (-18, 8), (-20, 18), (-27, 18)], WHITE, O_DARK, 4)
+    a.poly([(-26, 0), (22, 0), (15, 8), (-18, 8), (-20, 18), (-27, 18)], a.tone(WHITE, "#d8c98a"), O_DARK, 4)
     a.oval(3, 17, 13, 13, PEACH, O_DARK, 4)
     a.oval(3, 16, 5, 5, None, O_DARK, 3.5)
     a.line([(-26, 18), (-29, 27)], O_DARK, 3)
@@ -584,43 +588,43 @@ def snail(a):
 
 
 def fox(a):
-    a.poly([(8, 2), (28, 6), (30, 26), (20, 18), (10, 14)], RED, O_DARK, 4)
-    a.poly([(-10, 0), (13, 0), (10, 18), (-6, 22)], RED, O_DARK, 4)
-    a.poly([(-22, 42), (-19, 26), (-8, 16), (3, 26), (6, 42), (-2, 36), (-14, 36)], RED, O_DARK, 4)
-    a.poly([(-14, 23), (-8, 16), (-2, 23), (-8, 26)], WHITE, O_DARK, 2)
+    a.poly([(8, 2), (28, 6), (30, 26), (20, 18), (10, 14)], a.tone(RED, FOX), O_DARK, 4)
+    a.poly([(-10, 0), (13, 0), (10, 18), (-6, 22)], a.tone(RED, FOX), O_DARK, 4)
+    a.poly([(-22, 42), (-19, 26), (-8, 16), (3, 26), (6, 42), (-2, 36), (-14, 36)], a.tone(RED, FOX), O_DARK, 4)
+    a.poly([(-14, 23), (-8, 16), (-2, 23), (-8, 26)], a.tone(WHITE, PURE), O_DARK, 2)
     for x in (-14, -2):
         a.oval(x, 30, 1.2, 1.2, O_DARK, O_DARK, 2)
 
 
 def owl(a):
-    a.poly([(-14, 0), (14, 0), (16, 22), (14, 42), (6, 36), (-6, 36), (-14, 42), (-16, 22)], BROWN, O_DARK, 4)
+    a.poly([(-14, 0), (14, 0), (16, 22), (14, 42), (6, 36), (-6, 36), (-14, 42), (-16, 22)], a.tone(BROWN, "#9a6f4c"), O_DARK, 4)
     for x in (-7, 7):
-        a.oval(x, 28, 6, 6, WHITE, WHITE, 1)
+        a.oval(x, 28, 6, 6, *[a.tone(WHITE, "#ffe9bd")] * 2, 1)
         a.oval(x, 28, 1.2, 1.2, O_DARK, O_DARK, 2)
-    a.poly([(-3, 21), (3, 21), (0, 14)], WHITE, WHITE, 1.5)
+    a.poly([(-3, 21), (3, 21), (0, 14)], a.tone(WHITE, ORANGE), a.tone(WHITE, ORANGE), 1.5)
 
 
 def penguin(a):
-    a.poly([(-14, 0), (14, 0), (16, 18), (11, 36), (0, 43), (-11, 36), (-16, 18)], O_DARK, O_DARK, 3)
-    a.oval(0, 14, 8, 12, WHITE, WHITE, 1)
+    a.poly([(-14, 0), (14, 0), (16, 18), (11, 36), (0, 43), (-11, 36), (-16, 18)], a.tone(O_DARK, "#3d4f66"), a.tone(O_DARK, "#3d4f66"), 3)
+    a.oval(0, 14, 8, 12, *[a.tone(WHITE, PURE)] * 2, 1)
     for x in (-5, 5):
-        a.oval(x, 32, 2.6, 2.6, WHITE, WHITE, 1.5)
+        a.oval(x, 32, 2.6, 2.6, *[a.tone(WHITE, PURE)] * 2, 1.5)
         a.oval(x, 32, .8, .8, O_DARK, O_DARK, 1.5)
-    a.line([(-9, 0), (-3, 0)], WHITE, 3)
-    a.line([(9, 0), (3, 0)], WHITE, 3)
+    a.line([(-9, 0), (-3, 0)], a.tone(WHITE, ORANGE), 3)
+    a.line([(9, 0), (3, 0)], a.tone(WHITE, ORANGE), 3)
 
 
 def tent(a):
-    a.poly([(-28, 0), (28, 0), (0, 38)], RED, O_DARK, 4.5)
-    a.poly([(-10, 0), (10, 0), (0, 25)], WHITE, O_DARK, 4)
+    a.poly([(-28, 0), (28, 0), (0, 38)], a.tone(RED, ORANGE), O_DARK, 4.5)
+    a.poly([(-10, 0), (10, 0), (0, 25)], a.tone(WHITE, "#5a3b2a"), O_DARK, 4)
     a.line([(0, 38), (0, 46)], O_DARK, 4)
 
 
 def campfire(a):
-    a.poly([(-13, 8), (-16, 20), (-8, 28), (-2, 44), (6, 31), (10, 34), (16, 20), (12, 8)], WHITE, O_RED, 4.5)
-    a.poly([(-6, 8), (-6, 17), (1, 27), (7, 16), (6, 8)], RED, O_RED, 3)
-    a.line([(-20, 0), (18, 9)], O_DARK, 6)
-    a.line([(20, 0), (-18, 9)], O_DARK, 6)
+    a.poly([(-13, 8), (-16, 20), (-8, 28), (-2, 44), (6, 31), (10, 34), (16, 20), (12, 8)], a.tone(WHITE, ORANGE), a.tone(O_RED, "#d1542a"), 4.5)
+    a.poly([(-6, 8), (-6, 17), (1, 27), (7, 16), (6, 8)], a.tone(RED, LEMON), a.tone(O_RED, YELLOW), 3)
+    a.line([(-20, 0), (18, 9)], a.tone(O_DARK, "#7a5138"), 6)
+    a.line([(20, 0), (-18, 9)], a.tone(O_DARK, "#7a5138"), 6)
 
 
 def well(a):
@@ -628,18 +632,18 @@ def well(a):
     a.line([(15, 10), (15, 32)], O_DARK, 5)
     a.poly([(-24, 31), (24, 31), (0, 47)], RED, O_DARK, 4)
     a.line([(0, 31), (0, 22)], O_DARK, 3)
-    a.box(-20, 0, 20, 15, WHITE, O_DARK, 4.5)
+    a.box(-20, 0, 20, 15, a.tone(WHITE, STONE), O_DARK, 4.5)
     a.line([(-18, 8), (18, 8)], O_DARK, 3)
     a.line([(-6, 9), (-6, 14)], O_DARK, 3)
     a.line([(7, 1), (7, 7)], O_DARK, 3)
 
 
 def snowman(a):
-    a.oval(0, 11, 13, 12, WHITE, O_DARK, 4)
-    a.oval(0, 30, 9, 9, WHITE, O_DARK, 4)
+    a.oval(0, 11, 13, 12, a.tone(WHITE, "#eaf4f8"), O_DARK, 4)
+    a.oval(0, 30, 9, 9, a.tone(WHITE, "#eaf4f8"), O_DARK, 4)
     a.box(-7, 39, 7, 48, O_DARK, O_DARK, 2)
     a.line([(-12, 39), (12, 39)], O_DARK, 4)
-    a.poly([(1, 31), (1, 27), (14, 27)], RED, O_DARK, 2)
+    a.poly([(1, 31), (1, 27), (14, 27)], a.tone(RED, ORANGE), O_DARK, 2)
     a.oval(-4, 33, 1, 1, O_DARK, O_DARK, 2)
     for y in (9, 16):
         a.oval(0, y, 1, 1, O_DARK, O_DARK, 2)
@@ -648,7 +652,7 @@ def snowman(a):
 def balloon(a):
     a.line([(-9, 20), (-5, 9)], O_DARK, 3)
     a.line([(9, 20), (5, 9)], O_DARK, 3)
-    a.poly([(-8, 16)] + [(-x, y) for x, y in arc(0, 32, 18, -20, 200, 24, 17)] + [(8, 16)], WHITE, O_DARK, 4)
+    a.poly([(-8, 16)] + [(-x, y) for x, y in arc(0, 32, 18, -20, 200, 24, 17)] + [(8, 16)], a.tone(WHITE, YELLOW), O_DARK, 4)
     a.poly([(-3, 16), (-7, 33), (-3, 48), (3, 48), (7, 33), (3, 16)], RED, O_DARK, 3)
     a.box(-6, 0, 6, 9, BROWN, O_DARK, 4)
 
@@ -665,22 +669,22 @@ def deer(a):
 
 
 def stork(a):
-    a.line([(1, 0), (1, 18)], O_DARK, 3.5)
-    a.line([(8, 18), (8, 9), (2, 9)], O_DARK, 3.5)
-    a.poly([(-8, 20), (0, 16), (14, 18), (22, 24), (6, 31), (-6, 30)], WHITE, O_DARK, 4)
+    a.line([(1, 0), (1, 18)], a.tone(O_DARK, RED), 3.5)
+    a.line([(8, 18), (8, 9), (2, 9)], a.tone(O_DARK, RED), 3.5)
+    a.poly([(-8, 20), (0, 16), (14, 18), (22, 24), (6, 31), (-6, 30)], a.tone(WHITE, PURE), O_DARK, 4)
     a.poly([(8, 19), (25, 22), (14, 27)], O_DARK, O_DARK, 3)
-    a.poly([(-9, 24), (-3, 29), (-7, 41), (-13, 41)], WHITE, O_DARK, 4)
-    a.oval(-11, 44, 5, 5, WHITE, O_DARK, 4)
-    a.line([(-16, 43), (-30, 37)], O_DARK, 4)
+    a.poly([(-9, 24), (-3, 29), (-7, 41), (-13, 41)], a.tone(WHITE, PURE), O_DARK, 4)
+    a.oval(-11, 44, 5, 5, a.tone(WHITE, PURE), O_DARK, 4)
+    a.line([(-16, 43), (-30, 37)], a.tone(O_DARK, RED), 4)
     a.oval(-12, 45, .8, .8, O_DARK, O_DARK, 1.5)
 
 
 def bicycle(a):
     for x in (-17, 17):
-        a.oval(x, 11, 11, 11, WHITE, O_DARK, 4)
+        a.oval(x, 11, 11, 11, a.tone(WHITE, "#eaf4f8"), O_DARK, 4)
         a.oval(x, 11, 1, 1, O_DARK, O_DARK, 2)
-    a.line([(17, 11), (8, 27), (-11, 27), (0, 11), (17, 11)], O_DARK, 4)
-    a.line([(0, 11), (10, 32)], O_DARK, 4)
+    a.line([(17, 11), (8, 27), (-11, 27), (0, 11), (17, 11)], a.tone(O_DARK, TEAL), 4)
+    a.line([(0, 11), (10, 32)], a.tone(O_DARK, TEAL), 4)
     a.line([(5, 33), (15, 33)], O_DARK, 5)
     a.line([(-17, 11), (-10, 34), (-17, 36)], O_DARK, 4)
 
@@ -689,8 +693,8 @@ def horse(a):
     a.line([(18, 24), (25, 20), (26, 8)], O_DARK, 6)
     for x in (-8, -2, 11, 17):
         a.line([(x, 0), (x, 13)], O_DARK, 4.5)
-    a.poly([(-11, 12), (18, 12), (20, 24), (14, 27), (-3, 26)], BROWN, O_DARK, 4)
-    a.poly([(-12, 14), (-1, 27), (-5, 42), (-12, 43), (-26, 31), (-22, 26), (-14, 29)], BROWN, O_DARK, 4)
+    a.poly([(-11, 12), (18, 12), (20, 24), (14, 27), (-3, 26)], a.tone(BROWN, "#a06a43"), O_DARK, 4)
+    a.poly([(-12, 14), (-1, 27), (-5, 42), (-12, 43), (-26, 31), (-22, 26), (-14, 29)], a.tone(BROWN, "#a06a43"), O_DARK, 4)
     a.line([(-8, 43), (-7, 48)], O_DARK, 4)
     a.line([(-3, 43), (3, 28)], O_DARK, 6)
     a.oval(-13, 36, 1, 1, WHITE, WHITE, 1.5)
