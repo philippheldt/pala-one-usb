@@ -148,6 +148,7 @@ private struct Numbers: View {
 
     var body: some View {
         let books = items.filter { !$0.article }.count
+        let quotes = items.reduce(0) { $0 + $1.quoteCount }
         Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 12) {
             GridRow {
                 number(books, books == 1 ? "Buch" : "Bücher")
@@ -155,7 +156,7 @@ private struct Numbers: View {
             }
             GridRow {
                 number(items.reduce(0) { $0 + $1.pages }, "Seiten, etwa")
-                number(items.reduce(0) { $0 + $1.quoteCount }, "Zitate")
+                number(quotes, quotes == 1 ? "Zitat" : "Zitate")
             }
         }
         .padding(16)

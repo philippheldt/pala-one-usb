@@ -96,20 +96,20 @@ final class MainWindowTests: XCTestCase {
             return desk
         }
         let books = model.bookcase
-        try picture(MainView(desk: desk(.pala)), model, "1-pala")
-        try picture(ReadView(books: books, period: .year(2026)), model, "2-gelesen")
-        try picture(ReadView(books: books, period: .all), model, "3-alle")
-        try picture(ReadView(books: books, period: .all, byAuthor: true), model, "4-autor")
-        try picture(MainView(desk: desk(.quotes, "faust")), model, "5-zitate")
+        try await picture(MainView(desk: desk(.pala)), model, "1-pala", seconds: 6)
+        try await picture(ReadView(books: books, period: .year(2026)), model, "2-gelesen")
+        try await picture(ReadView(books: books, period: .all), model, "3-alle")
+        try await picture(ReadView(books: books, period: .all, byAuthor: true), model, "4-autor")
+        try await picture(MainView(desk: desk(.quotes, "faust")), model, "5-zitate")
         let faust = try XCTUnwrap(books.item("faust"))
-        try picture(EditBookView(item: faust, books: books), model, "6-bearbeiten")
+        try await picture(EditBookView(item: faust, books: books), model, "6-bearbeiten")
         model.library.searchCovers = ProcessInfo.processInfo.environment["PALA_PICTURES"] != nil
-        try picture(EditBookView(item: faust, books: books, choosing: true), model, "7-titelbild", seconds: 12)
+        try await picture(EditBookView(item: faust, books: books, choosing: true), model, "7-titelbild", seconds: 12)
         model.library.searchCovers = false
-        try picture(MergeView(item: faust, books: books, selected: "faustgoethe"), model, "8-zusammen")
-        try picture(ImportView(), model, "9-import")
+        try await picture(MergeView(item: faust, books: books, selected: "faustgoethe"), model, "8-zusammen")
+        try await picture(ImportView(), model, "9-import")
         let list = [GoodreadsBook(title: "Faust", author: "Johann Wolfgang von Goethe"), GoodreadsBook(title: "Siddhartha", author: "Hermann Hesse", finished: "2019-04-01")]
-        try picture(ImportView(found: list, fileName: "goodreads_library_export.csv"), model, "9-import2")
+        try await picture(ImportView(found: list, fileName: "goodreads_library_export.csv"), model, "9-import2")
     }
 
     private static let history = """
@@ -126,7 +126,7 @@ final class MainWindowTests: XCTestCase {
     """
 
     @MainActor
-    private func picture(_ content: some View, _ model: SyncModel, _ name: String, seconds: Double = 2.5) throws {
+    private func picture(_ content: some View, _ model: SyncModel, _ name: String, seconds: Double = 2.5) async throws {
         let view = NSHostingView(rootView: content.background(Color.white).foregroundStyle(Look.text).tint(Look.ground)
             .environmentObject(Desk()).environmentObject(model)
             .environmentObject(model.quoteStore).environmentObject(model.library))
@@ -138,7 +138,8 @@ final class MainWindowTests: XCTestCase {
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = view
         window.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        // Not RunLoop.run: in an async test that keeps web pages and tasks from going on
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         XCTAssertNotNil(bitmap.representation(using: .jpeg, properties: [:]))
