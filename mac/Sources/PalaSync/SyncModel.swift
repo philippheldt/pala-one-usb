@@ -33,6 +33,8 @@ final class SyncModel: ObservableObject {
 
     let quoteStore = QuoteStore()
     let library = Library()
+    let phone = PhoneWidget()
+    let instapaper = Instapaper()
 
     private enum Keys {
         static let folder = "sourceFolder"
@@ -114,6 +116,20 @@ final class SyncModel: ObservableObject {
             !item.article && !item.id.contains("bibelfuerheute") && (item.author.isEmpty || library.cover(item) == nil)
         }
         library.want(items.map { WantedBook(key: $0.id, title: $0.title, author: $0.author.isEmpty ? nil : $0.author, isbn: $0.isbn) })
+    }
+
+    /// Planet and current books for the widget on the iPhone, if it is set up.
+    func updatePhone() {
+        guard let planet = planetJSON, phone.folder != nil else { return }
+        let bookcase = self.bookcase
+        let current = books.compactMap { book -> PhoneWidget.Book? in
+            guard let item = bookcase.item(bookKey(book.file)), !item.article, !book.finished,
+                  let percent = book.percent, percent > 0 else { return nil }
+            return PhoneWidget.Book(title: item.title, percent: percent)
+        }
+        Task { @MainActor in
+            if let problem = await phone.update(planet: planet, books: Array(current.prefix(3))) { appendLog(problem) }
+        }
     }
 
     // MARK: - USB monitoring
@@ -207,7 +223,33 @@ final class SyncModel: ObservableObject {
         planetOnly = false
         logText = ""
         appendLog("=== Sync gestartet \(Self.timestamp()) – \(folder.path) ===")
-        run(command, arguments: ["--source", folder.path, "--events"])
+        withArticles(folder) { $0.run(command, arguments: ["--source", folder.path, "--events"]) }
+    }
+
+    /// Only the articles, without the Pala. Also those that didn't work before.
+    func fetchArticles() {
+        guard !isSyncing, let folder = sourceFolder else { return }
+        withArticles(folder, again: true) {
+            $0.isSyncing = false
+            $0.currentStep = ""
+            $0.progress = nil
+        }
+    }
+
+    /// Fetches new articles from Instapaper first. Whatever happens there, the books are synced.
+    private func withArticles(_ folder: URL, again: Bool = false, then next: @escaping (SyncModel) -> Void) {
+        guard instapaper.connected else { return next(self) }
+        isSyncing = true
+        currentStep = "Schaue nach neuen Artikeln"
+        progress = nil
+        Task { @MainActor in
+            let log = await instapaper.fetch(into: folder, again: again) { number, count in
+                currentStep = "Hole Artikel \(number) von \(count)"
+                progress = Double(number - 1) / Double(count)
+            }
+            log.forEach(appendLog)
+            next(self)
+        }
     }
 
     /// Reads just the planet and the list of books; nothing is synced or deleted.
@@ -340,6 +382,7 @@ final class SyncModel: ObservableObject {
         isSyncing = false
         quoteStore.reload()
         refreshLibrary()
+        updatePhone()
         currentStep = ""
         progress = nil
         if planetOnly { return }

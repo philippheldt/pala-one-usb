@@ -1,5 +1,5 @@
 // Shows the reading planet of the Pala with the pictures of feedbackplanet.
-// The app calls show(planet), hover(x, y), leave() and tap(x, y);
+// The app calls show(planet), hover(x, y), leave(), tap(x, y) and picture(planet);
 // the format of planet comes from tools/pala_planet.py.
 "use strict";
 
@@ -210,6 +210,16 @@ function show(next) {
   }
   leaveTip();
   draw();
+}
+
+// For the widget on the iPhone: nothing but the planet, 620 x 620. Resolves once it can be photographed.
+async function picture(next) {
+  document.body.classList.add("picture");
+  show(next);
+  turn.pause();
+  const sky = [...document.querySelectorAll(".thing")].map(t => Object.assign(new Image(), { src: t.style.backgroundImage.slice(5, -2) }));
+  await Promise.all([...document.images, ...sky].map(img => img.decode().catch(() => {})));
+  await new Promise(done => setTimeout(done, 400));   // damaged buildings are drawn after loading
 }
 
 function leaveTip() {

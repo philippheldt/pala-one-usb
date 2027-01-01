@@ -19,6 +19,8 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 - **Dateien im Sync-Ordner**: Löschst du ein Buch am Pala, kommt seine Datei in den Ordner `Gelesen`. Was darin liegt, geht nicht auf den Pala; zum erneuten Lesen zurück in den Sync-Ordner legen. Die Leseliste ist `.pala_history.json`, die Bilder liegen in `.pala_covers`.
 - **Aussehen**: Farben und Schrift (Poppins; Lizenz in `mac/fonts`) stammen aus feedbackplanet. Ein Stern unter einem Buch heißt: fertig gelesen.
 - **Zitate**: suchen, kopieren, mit Notizen versehen, bearbeiten (Doppelklick) und löschen. Sie liegen als Markdown im Ordner `Notes`. Der Sync hängt neue Zitate an und lässt deine Änderungen stehen.
+- **Artikel holen**: ein eingebauter Browser. Melde dich einmal bei deinen Seiten an, öffne einen Artikel und klicke auf **Artikel übernehmen**. Sein Text kommt ohne Menüs und Werbung als TXT in den Sync-Ordner. Ist nur der Anfang lesbar, sagt die App das und legt nichts ab. Die Anmeldungen bleiben auf dem Mac. Den Text findet [Readability](https://github.com/mozilla/readability) von Mozilla (Apache-Lizenz 2.0).
+- **Artikel aus Instapaper**: Unter **Artikel holen** den privaten RSS-Link deiner Liste einfügen. Dann holt jeder Sync zuerst die neuen, nicht archivierten Artikel, höchstens 15 auf einmal und nur, solange weniger als 70 Texte im Sync-Ordner liegen (der Pala zeigt höchstens 80). Jeder Artikel kommt nur einmal, auch wenn du ihn später löschst. Was sich nicht von selbst holen lässt, steht in der Liste. Der Stand liegt in `.pala_articles.json` im Sync-Ordner, der Link nur auf dem Mac.
 - Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
 - **Automatisch beim Anstecken**: Sobald der Pala per USB erkannt wird, startet der Sync.
 - **Fenster beim Anstecken öffnen**: holt das Fenster nach vorn, sobald der Pala angesteckt wird. Die App, in der du gerade schreibst, behält die Tastatur.
@@ -32,6 +34,14 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 Er steht unter „Auf dem Pala“ rechts neben den Büchern, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet), und zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Ohne Pala siehst du den zuletzt abgeholten Stand.
 - Maus auf ein Gebäude: Buchtitel und Lesefortschritt
 - Bei mehreren Welten blättern die Pfeile unten.
+
+### Als Widget auf dem iPhone
+**Aufs iPhone** unter dem Planeten führt durch die Einrichtung. Du brauchst den Public Folder von pCloud und die kostenlose App [Scriptable](https://scriptable.app).
+1. Den Public Folder wählen. Die App legt dort `leseplanet.json` ab, mit dem Bild des Planeten und den Titeln der Bücher, die du gerade liest.
+2. Den direkten Link dieser Datei oder ihres Ordners aus pCloud einfügen und prüfen lassen.
+3. Das Skript kopieren, in Scriptable als neues Skript einfügen und im Widget auswählen.
+
+Nach jedem Sync schreibt die App die Datei neu, wenn sich etwas geändert hat. Wann das iPhone sie holt, entscheidet iOS, meist innerhalb einer Stunde. Wer den Link kennt, kann Planet und Titel sehen.
 
 Der Sync-Status (`.pala_state.json`) liegt im Sync-Ordner. Dadurch sehen alle Macs denselben Stand. Den alten Status aus `tools/` übernimmt der Sync beim ersten Mal automatisch.
 
