@@ -382,6 +382,10 @@ struct SerialUploadState {
   uint64_t totalBytes = 0;
   uint64_t receivedBytes = 0;
   uint32_t lastByteMs = 0;
+  bool fast = false;          // USB runs at SERUP_FAST_BAUD, books arrive in large blocks
+  uint32_t fastMs = 0;        // last sign of life at that speed
+  size_t waiting = 0;         // bytes of the next block that are already here
+  bool inBlock = false;       // the block is complete and being written
   bool checkDone = false;
   bool screenShown = false;
   uint32_t uploadDoneMs = 0;
@@ -4760,6 +4764,7 @@ static void abortSerialUpload(const String& msg) {
   Serial.println(msg);
   Serial.flush();
   restoreScreenAfterUpload();
+  g_serUp.fastMs = millis();
 }
 
 static void redrawLibraryIfVisible() {
@@ -4954,7 +4959,30 @@ static void executePendingDelete() {
   redrawLibraryIfVisible();
 }
 
+// Fast uploads: the PC asks for the higher speed with PALA:BAUD and sends a book in
+// blocks. A block is only written to flash once all of it is here, because nothing
+// can be received during a flash write. Without a sign of life the reader goes back
+// to the normal speed, so that every other program still reaches it.
+static const uint32_t SERUP_BAUD = 115200;
+static const uint32_t SERUP_FAST_BAUD = 460800;
+static const size_t SERUP_FAST_BLOCK = 4096;
+
+static void setSerialSpeed(bool fast) {
+  if (fast == g_serUp.fast) return;
+  Serial.flush();
+  Serial.updateBaudRate(fast ? SERUP_FAST_BAUD : SERUP_BAUD);
+  Serial.setRxFIFOFull(fast ? 64 : 120);   // 120 is the default
+  g_serUp.fast = fast;
+  g_serUp.fastMs = millis();
+  g_serUp.lineBuf = "";
+}
+
 static void pollSerialUpload() {
+  if (g_serUp.fast && g_serUp.phase == SERUP_IDLE && !Serial.available() &&
+      (uint32_t)(millis() - g_serUp.fastMs) > 3000UL) {
+    setSerialSpeed(false);
+  }
+
   if (g_serUp.phase == SERUP_RESYNC) {
     while (Serial.available()) {
       char c = (char)Serial.read();
@@ -4972,6 +5000,7 @@ static void pollSerialUpload() {
           }
           if (offNum == g_serUp.receivedBytes) {
             g_serUp.lastByteMs = millis();
+            g_serUp.waiting = 0;
             g_serUp.phase = SERUP_DATA;
             return;
           }
@@ -4981,7 +5010,8 @@ static void pollSerialUpload() {
         if (g_serUp.lineBuf.length() > 64) g_serUp.lineBuf = "";
       }
     }
-    if ((uint32_t)(millis() - g_serUp.lastByteMs) > 120000UL) {
+    if ((uint32_t)(millis() - g_serUp.lastByteMs) > (g_serUp.fast ? 5000UL : 120000UL)) {
+      setSerialSpeed(false);
       abortSerialUpload("Resync timeout");
     }
     return;
@@ -4995,7 +5025,20 @@ static void pollSerialUpload() {
         g_serUp.lineBuf = "";
         line.trim();
         markUserActivity();
+        if (line.startsWith("PALA:")) g_serUp.fastMs = millis();
 
+        if (line.startsWith("PALA:BAUD:")) {
+          const uint32_t baud = (uint32_t)line.substring(10).toInt();
+          if (baud == SERUP_BAUD || baud == SERUP_FAST_BAUD) {
+            Serial.println("PALA:OKBAUD");
+            Serial.flush();
+            setSerialSpeed(baud == SERUP_FAST_BAUD);
+          } else {
+            Serial.println("PALA:ERR:Bad speed");
+            Serial.flush();
+          }
+          break;
+        }
         if (line.equalsIgnoreCase("PALA:CLEAR_QUOTES")) {
           File f = FS.open("/.zitate_log.txt", "w"); // Öffnen im Schreibmodus "w" leert die Datei auf 0 Bytes
           if (f) {
@@ -5045,7 +5088,9 @@ static void pollSerialUpload() {
           Serial.print((uint64_t)fsFreeBytesSafe());
           Serial.print(";total=");
           Serial.print((uint64_t)fsTotalBytesSafe());
-          Serial.println(";replace=1");   // knows PALA:SIZES and PALA:REP
+          Serial.print(";replace=1");     // knows PALA:SIZES and PALA:REP
+          Serial.print(";fast=");         // knows PALA:BAUD
+          Serial.println(SERUP_FAST_BAUD);
           Serial.flush();
           break;
         }
@@ -5170,6 +5215,8 @@ static void pollSerialUpload() {
         g_serUp.pendingUtf8Tail = "";
         g_serialCompactor.reset();
         g_serUp.receivedBytes = 0;
+        g_serUp.inBlock = false;
+        g_serUp.waiting = 0;
         g_serUp.phase = SERUP_DATA;
         markUserActivity();
         Serial.print("PALA:OK:");
@@ -5192,6 +5239,21 @@ static void pollSerialUpload() {
     while (g_serUp.receivedBytes < g_serUp.totalBytes) {
       size_t avail = (size_t)Serial.available();
       if (avail == 0) break;
+      if (g_serUp.fast) {
+        // The rest of the block that begins at the last confirmed byte
+        const uint64_t blockEnd = min(g_serUp.totalBytes,
+            (g_serUp.receivedBytes / SERUP_FAST_BLOCK + 1) * (uint64_t)SERUP_FAST_BLOCK);
+        const size_t want = (size_t)(blockEnd - g_serUp.receivedBytes);
+        if (!g_serUp.inBlock && avail < want) {
+          if (avail != g_serUp.waiting) {
+            g_serUp.waiting = avail;
+            g_serUp.lastByteMs = millis();
+          }
+          break;
+        }
+        g_serUp.inBlock = true;
+        if (avail > want) avail = want;
+      }
       if (avail > 512) avail = 512;
       uint8_t buf[512];
       int r = Serial.read(buf, avail);
@@ -5218,6 +5280,10 @@ static void pollSerialUpload() {
         g_serUp.tmpFile.print(g_serialCompactor.feed(normalizeTypography(chunk)));
       }
       g_serUp.receivedBytes += r;
+      if (g_serUp.fast && g_serUp.receivedBytes < g_serUp.totalBytes &&
+          g_serUp.receivedBytes % SERUP_FAST_BLOCK != 0) continue;
+      g_serUp.inBlock = false;
+      g_serUp.waiting = 0;
       Serial.print("PALA:ACK:");
       Serial.println((uint32_t)g_serUp.receivedBytes);
       Serial.flush();
@@ -5270,6 +5336,7 @@ static void pollSerialUpload() {
         mode = MODE_LIBRARY;
         g_serUp.uploadDoneMs = millis();
         drawUploadDone(g_serUp.finalName);
+        g_serUp.fastMs = millis();
       } else {
         abortSerialUpload("Failed to finalize");
       }
@@ -5435,8 +5502,8 @@ void setup() {
   gpio_hold_dis((gpio_num_t)BTN);
   gpio_deep_sleep_hold_dis();
 
-  Serial.setRxBufferSize(2048);
-  Serial.begin(115200);
+  Serial.setRxBufferSize(SERUP_FAST_BLOCK + 1024);   // a whole block while the display is drawn
+  Serial.begin(SERUP_BAUD);
   delay(200);
   setCpuFrequencyMhz(240);
 

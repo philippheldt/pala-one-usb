@@ -2,7 +2,7 @@
 """Draw extra buildings and small finds for the reading planet in the style of feedbackplanet.
 
 Usage: python3 tools/planet_landmarks.py
-Writes tools/planet_landmarks/<code><1-5>.png and find_<nn>.png: 500x500 px, transparent, with the
+Writes tools/planet_landmarks/<code><1-5>.png and find_<nn>.png, and coloured ones for the Mac app in mac/: 500x500 px, transparent, with the
 same position, palette and five building stages as feedbackplanet's own
 buildings, so they can be used there as well. planet_assets.py turns them into
 e-paper sprites.
@@ -14,7 +14,7 @@ import os
 
 from PIL import Image, ImageDraw
 
-from planet_fantasy import FANTASY, FINDS
+from planet_fantasy import FANTASY, EDGES, FINDS
 
 SS = 6                       # supersampling
 W, H, GROUND = 200, 170, 143  # drawing area; ground line in the 500 px image
@@ -22,26 +22,54 @@ W, H, GROUND = 200, 170, 143  # drawing area; ground line in the 500 px image
 PEACH, WHITE, SKY, RED = "#f8b382", "#ffffff", "#aec4cb", "#d83845"
 GREY, GREEN, BROWN, NAVY = "#89a5ae", "#76b093", "#4d392a", "#040019"
 O_PEACH, O_DARK, O_RED, O_BLUE, O_GREEN = "#916d54", "#2a1e14", "#9b1e21", "#5d7e8e", "#42745b"
+FIND_PEN, FIND_SIZE = 1.05, .88     # finds on the Mac: outlines close to those of the houses
+CREAM, ICE = "#fbe7ca", "#dcecf2"   # instead of white on the Mac
 
 
 class Art:
-    def __init__(self, pen=1.0):
+    def __init__(self, pen=1.0, mac=False, edges=None):
+        self.mac = mac           # in colour for the Mac app, not for e-paper
+        self.edges = edges or {} # fill -> its outline, a darker tone of the same colour
         self.pen = pen           # factor for all line widths
         self.img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
+
+    def tone(self, paper, mac):
+        """Colour on e-paper, where white is a colour too, and on the Mac."""
+        return mac if self.mac else paper
+
+    def paint(self, fill, line):
+        """White walls look unfinished on the white window of the Mac app."""
+        if self.mac and fill == WHITE:
+            return ICE if line == O_BLUE else CREAM
+        return fill
+
+    def edge(self, fill, line):
+        return self.edges.get(fill, line) if line == O_DARK else line
 
     def p(self, x, y):
         return ((x + W / 2) * SS, (GROUND - y) * SS)
 
     def poly(self, pts, fill, line=O_DARK, w=5):
+        fill = self.paint(fill, line)
+        line = self.edge(fill, line)
         q = [self.p(*a) for a in pts]
         if fill:
             self.d.polygon(q, fill=fill)
         if w:
             self.line(pts + [pts[0], pts[1]], line, w)
 
+    def width(self, w):
+        """On the Mac only outlines grow with the pen, eyes and the like stay small."""
+        return w if self.mac and w < 3 else w * self.pen
+
+    def bar(self, pts, color, w=4, edge=4):
+        """A line of its own colour with an outline; on the Mac only."""
+        self.line(pts, self.edge(color, O_DARK), w + 2 * self.width(edge) / self.pen)
+        self.line(pts, color, w)
+
     def line(self, pts, color=O_DARK, w=4):
-        w *= self.pen
+        w = self.width(w)
         q = [self.p(*a) for a in pts]
         self.d.line(q, fill=color, width=int(w * SS), joint="curve")
         r = w * SS / 2
@@ -52,14 +80,18 @@ class Art:
         self.poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fill, line, w)
 
     def oval(self, x, y, rx, ry, fill, line=O_DARK, w=5):
+        if line != WHITE:
+            fill = self.paint(fill, line)
+        line = self.edge(fill, line)
         a, b = self.p(x - rx, y + ry), self.p(x + rx, y - ry)
-        e = w * self.pen * SS / 2
+        e = self.width(w) * SS / 2
         self.d.ellipse((a[0] - e, a[1] - e, b[0] + e, b[1] + e), fill=line)
-        if fill:
+        if fill and b[0] - a[0] > 2 * e and b[1] - a[1] > 2 * e:
             self.d.ellipse((a[0] + e, a[1] + e, b[0] - e, b[1] - e), fill=fill)
 
     def arch(self, x, y, w, h, fill):
         """Door or window: rectangle with a round top."""
+        fill = self.paint(fill, O_DARK)
         self.poly([(x - w / 2, y), (x + w / 2, y), (x + w / 2, y + h - w / 2), (x - w / 2, y + h - w / 2)], fill, w=0)
         a, b = self.p(x - w / 2, y + h), self.p(x + w / 2, y + h - w)
         self.d.ellipse((*a, *b), fill=fill)
@@ -509,27 +541,36 @@ LANDMARKS = [("bbn", "Big Ben", big_ben), ("lib", "Freiheitsstatue", liberty), (
              ("bas", "Basilius-Kathedrale", basil), ("spn", "Space Needle", space_needle)]
 
 
-def save(art, path):
-    small = art.img.resize((W, H), Image.LANCZOS)
+def save(art, path, size=1.0):
+    """size: smaller, still standing on the ground."""
+    w, h = round(W * size), round(H * size)
+    small = art.img.resize((w, h), Image.LANCZOS)
     full = Image.new("RGBA", (500, 500), (0, 0, 0, 0))
-    full.paste(small, (250 - W // 2, 0))
+    full.paste(small, (250 - w // 2, round(GROUND * (1 - size))))
     full.save(path, optimize=True)
 
 
 def main():
     target = os.path.join(os.path.dirname(os.path.abspath(__file__)), "planet_landmarks")
-    os.makedirs(target, exist_ok=True)
+    mac = os.path.join(target, "mac")   # the same in colour, see Art.tone and Art.paint
+    os.makedirs(mac, exist_ok=True)
     for code, _, draw in LANDMARKS + FANTASY:
         for stage in range(1, 6):
             art = Art()
             draw(art, stage)
             save(art, os.path.join(target, f"{code}{stage}.png"))
+            art = Art(mac=True, edges=EDGES)
+            draw(art, stage)
+            save(art, os.path.join(mac, f"{code}{stage}.png"))
     for i, (_, draw) in enumerate(FINDS):
         # The large picture has finer lines, so both look alike on the screen
         for name, pen in (("", 1), ("l", .55)):
             art = Art(pen)
             draw(art)
             save(art, os.path.join(target, f"find_{i:02}{name}.png"))
+        art = Art(FIND_PEN, mac=True, edges=EDGES)
+        draw(art)
+        save(art, os.path.join(mac, f"find_{i:02}.png"), FIND_SIZE)
 
 
 if __name__ == "__main__":

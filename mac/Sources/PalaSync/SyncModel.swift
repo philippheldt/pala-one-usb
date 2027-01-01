@@ -32,6 +32,7 @@ final class SyncModel: ObservableObject {
     var onConnect: (() -> Void)?
 
     let quoteStore = QuoteStore()
+    let library = Library()
 
     private enum Keys {
         static let folder = "sourceFolder"
@@ -80,6 +81,8 @@ final class SyncModel: ObservableObject {
 
         quoteStore.notesFolder = sourceFolder?.appendingPathComponent("Notes")
 
+        library.folder = sourceFolder
+
         // Do not auto-sync just because the app was started while the Pala
         // is already plugged in; only react to plugging it in.
         deviceConnected = !Self.serialPorts().isEmpty
@@ -98,6 +101,19 @@ final class SyncModel: ObservableObject {
         if isSyncing { return currentStep.isEmpty ? "Synchronisiere …" : "Synchronisiere: \(currentStep)" }
         if sourceFolder == nil { return "Kein Sync-Ordner gewählt" }
         return deviceConnected ? "Pala verbunden" : "Pala nicht verbunden"
+    }
+
+    var bookcase: Bookcase {
+        Bookcase(notes: quoteStore.books, read: library.read, shelf: books, info: library.info)
+    }
+
+    /// The reading list as the sync left it, and covers and authors for all books in the window.
+    func refreshLibrary() {
+        library.reload()
+        let items = bookcase.items.filter { item in
+            !item.article && !item.id.contains("bibelfuerheute") && (item.author.isEmpty || library.cover(item) == nil)
+        }
+        library.want(items.map { WantedBook(key: $0.id, title: $0.title, author: $0.author.isEmpty ? nil : $0.author, isbn: $0.isbn) })
     }
 
     // MARK: - USB monitoring
@@ -146,6 +162,8 @@ final class SyncModel: ObservableObject {
             sourceFolder = url
             UserDefaults.standard.set(url.path, forKey: Keys.folder)
             quoteStore.notesFolder = url.appendingPathComponent("Notes")
+            library.folder = url
+            refreshLibrary()
         }
     }
 
@@ -321,6 +339,7 @@ final class SyncModel: ObservableObject {
         outputPipe = nil
         isSyncing = false
         quoteStore.reload()
+        refreshLibrary()
         currentStep = ""
         progress = nil
         if planetOnly { return }
@@ -377,7 +396,7 @@ final class SyncModel: ObservableObject {
         let up = s["uploaded"] ?? 0, read = s["deleted_local"] ?? 0
         let removed = s["deleted_pala"] ?? 0, quotes = s["quotes"] ?? 0, failed = s["upload_failed"] ?? 0
         if up > 0 { parts.append(up == 1 ? "1 Buch hochgeladen" : "\(up) Bücher hochgeladen") }
-        if read > 0 { parts.append(read == 1 ? "1 gelesenes entfernt" : "\(read) gelesene entfernt") }
+        if read > 0 { parts.append(read == 1 ? "1 gelesenes abgelegt" : "\(read) gelesene abgelegt") }
         if removed > 0 { parts.append("\(removed) vom Pala gelöscht") }
         let repaired = s["repaired"] ?? 0
         if repaired > 0 { parts.append(repaired == 1 ? "1 Buch repariert" : "\(repaired) Bücher repariert") }
@@ -391,7 +410,17 @@ final class SyncModel: ObservableObject {
         for ext in [".txt", ".epub", ".md"] where n.lowercased().hasSuffix(ext) {
             n = String(n.dropLast(ext.count))
         }
-        return n.replacingOccurrences(of: "_", with: " ")
+        return prettyTitle(n)
+    }
+
+    /// "_" and "-" inside a name stand for spaces, as on the Pala. A dash that already
+    /// has spaces around it separates title and subtitle and stays.
+    static func prettyTitle(_ name: String) -> String {
+        let c = Array(name)
+        return String(c.indices.map { i -> Character in
+            let joins = i > 0 && i + 1 < c.count && c[i - 1] != " " && c[i + 1] != " "
+            return c[i] == "_" || (c[i] == "-" && joins) ? " " : c[i]
+        })
     }
 
     static func timestamp() -> String {

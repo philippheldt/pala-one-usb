@@ -15,19 +15,13 @@ enum Look {
     static let red = Color(hex: 0xde576e)
     static let text = Color(hex: 0x202020)
     static let quiet = Color(hex: 0x6b7472)
-    static let radius: CGFloat = 12
+    static let radius: CGFloat = 8
 
     enum Weight: String { case regular = "Regular", medium = "Medium", semibold = "SemiBold", bold = "Bold" }
 
     static func font(_ size: CGFloat, _ weight: Weight = .medium) -> Font {
         _ = fontsRegistered
         return .custom("Poppins-\(weight.rawValue)", fixedSize: size)
-    }
-
-    /// For numbers, like the points in feedbackplanet.
-    static func number(_ size: CGFloat) -> Font {
-        _ = fontsRegistered
-        return .custom("LuckiestGuy-Regular", fixedSize: size)
     }
 
     static let fontsRegistered: Bool = {
@@ -46,9 +40,9 @@ extension Color {
     }
 }
 
-/// Mint with green text, the other way round under the mouse.
+/// Green text, on mint under the mouse.
 struct LookButton: ButtonStyle {
-    /// The main thing to do here: green from the start.
+    /// The main thing to do here: white on green.
     var main = false
 
     func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, main: main) }
@@ -60,14 +54,15 @@ struct LookButton: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
-            let filled = main != (hovering && enabled)
+            let hover = hovering && enabled
             configuration.label
-                .font(Look.font(12.5))
+                .font(Look.font(11.5))
                 .lineLimit(1)
-                .foregroundStyle(filled ? Color.white : Look.leaf)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: Look.radius).fill(filled ? Look.ground : Look.mint))
+                .foregroundStyle(main ? Color.white : Look.leaf)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(main ? (hover ? Look.leaf : Look.ground) : hover ? Look.mint : .clear))
                 .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
@@ -76,26 +71,7 @@ struct LookButton: ButtonStyle {
     }
 }
 
-struct LookSwitch: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 8) {
-                Capsule().fill(configuration.isOn ? Look.ground : Color(hex: 0xcfd8d4))
-                    .frame(width: 30, height: 18)
-                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle().fill(.white).padding(3)
-                    }
-                configuration.label.font(Look.font(12)).foregroundStyle(Look.text)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.15), value: configuration.isOn)
-        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
-    }
-}
-
-/// Thick and round, as in the feedbackplanet onboarding.
+/// Round, as in the feedbackplanet onboarding.
 struct LookBar: View {
     let value: Double
     var track = Look.mint
@@ -108,5 +84,91 @@ struct LookBar: View {
                     if value > 0 { Capsule().fill(fill).frame(width: max(g.size.height, g.size.width * min(value, 1))) }
                 }
         }
+    }
+}
+
+/// A few choices next to each other, the selected one on white.
+struct LookSegments<ID: Hashable>: View {
+    let items: [(id: ID, title: String)]
+    @Binding var selection: ID
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.id) { item in
+                let on = item.id == selection
+                Button { selection = item.id } label: {
+                    Text(item.title)
+                        .font(Look.font(11.5, on ? .semibold : .medium))
+                        .foregroundStyle(on ? Look.leaf : Look.quiet)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 4)
+                        .background {
+                            if on { RoundedRectangle(cornerRadius: 6).fill(.white).shadow(color: .black.opacity(0.12), radius: 1, y: 1) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xe9eeeb)))
+    }
+}
+
+/// From left to right, then in the next row.
+struct Flow: Layout {
+    var spacing: CGFloat = 12
+    var lineSpacing: CGFloat = 16
+    var alignment: VerticalAlignment = .bottom
+
+    private struct Line { var items: [(index: Int, size: CGSize)] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [Line] {
+        var lines: [Line] = []
+        for i in subviews.indices {
+            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+            if lines.isEmpty || lines[lines.count - 1].width + spacing + size.width > width { lines.append(Line()) }
+            let n = lines.count - 1
+            lines[n].width += (lines[n].items.isEmpty ? 0 : spacing) + size.width
+            lines[n].height = max(lines[n].height, size.height)
+            lines[n].items.append((i, size))
+        }
+        return lines
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = self.lines(proposal.width ?? .infinity, subviews)
+        let height = lines.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(lines.count - 1, 0))
+        return CGSize(width: lines.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        // A little more, or rounding breaks a line that fits exactly
+        for line in self.lines(bounds.width + 0.5, subviews) {
+            var x = bounds.minX
+            for (i, size) in line.items {
+                let top = alignment == .top ? y : y + line.height - size.height
+                subviews[i].place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += line.height + lineSpacing
+        }
+    }
+}
+
+/// A text field like the search field, with a fine line.
+struct LookField: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(Look.font(12, .regular))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(.white))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0xd5ddd9)))
     }
 }

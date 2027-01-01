@@ -8,6 +8,7 @@ struct BookNotes: Identifiable, Equatable {
     var source: String?
     var quotes: [Quote]
     var modified: Date
+    var key: String { bookKey(source ?? QuoteStore.fileTitle(url)) }
 
     var sortedQuotes: [Quote] {
         quotes.sorted { a, b in
@@ -55,17 +56,17 @@ final class QuoteStore: ObservableObject {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 
-    private static func fallbackTitle(_ url: URL) -> String {
+    static func fileTitle(_ url: URL) -> String {
         var name = url.deletingPathExtension().lastPathComponent
         if name.hasPrefix("Note_") { name = String(name.dropFirst(5)) }
-        return name.replacingOccurrences(of: "_", with: " ")
+        return name
     }
 
     private func load(_ url: URL) -> BookNotes? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let doc = NoteDocument.parse(String(decoding: data, as: UTF8.self))
         return BookNotes(url: url,
-                         title: doc.title ?? Self.fallbackTitle(url),
+                         title: SyncModel.prettyTitle(doc.title ?? Self.fileTitle(url)),
                          source: doc.source,
                          quotes: doc.quotes,
                          modified: Self.modDate(url))
@@ -133,8 +134,8 @@ final class QuoteStore: ObservableObject {
         modify(book, quote) { doc, idx in doc.quotes.remove(at: idx) }
     }
 
-    func copy(_ quote: Quote, from book: BookNotes) {
-        var s = "„\(quote.text)“ – \(book.title)"
+    func copy(_ quote: Quote, title: String) {
+        var s = "„\(quote.text)“ – \(title)"
         if let p = quote.pageLabel { s += ", \(p)" }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)

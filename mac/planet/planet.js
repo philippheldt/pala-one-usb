@@ -15,7 +15,7 @@ const WORLDS = [
   { planet: "mapu" },
 ];
 // Where things of the sky sit and how much has to be built first (drawPlanetSky)
-const SKY_AT = [[52, 98, 2], [452, 86, 6], [44, 412, 12], [456, 418, 20], [508, 250, 30]];
+const SKY_AT = [[122, 92, 2], [396, 98, 6], [78, 372, 12], [432, 408, 20], [462, 262, 30]];
 const STARS = [[118, 36], [388, 28], [-14, 226], [502, 158], [110, 462], [384, 466]];
 
 const $ = id => document.getElementById(id);
@@ -140,8 +140,13 @@ function draw() {
   layer(surface, `art/planets/${style.planet}.png`, 0, `${world}/planet`).style.filter = style.filter || "";
   sites.forEach((site, k) => {
     if (site.green[3] !== null) layer(surface, `art/plants/${DATA.bushes[site.green[3]]}.png`, k * 60, `${world}/${k}/bush`);
+    // Small things stand beside the building, not in front of it
+    const box = DATA.buildings[site.building]?.[2][Math.max(1, site.stage) - 1] || [235, 0, 265];
+    const beside = width => Math.min(23, (width + 23) / 1.9);
+    const right = beside(box[2] - 250), left = beside(250 - box[0]);
+    const third = right + (sites[(k + 1) % PLOTS] ? 16 : 20);
     site.finds.forEach((find, f) => {
-      if (find < DATA.finds.length) layer(surface, `art/buildings/find_${String(find).padStart(2, "0")}l.png`, k * 60 + [14, -15, 23][f], `${world}/${k}/find${find}`);
+      if (find < DATA.finds.length) layer(surface, `art/buildings/find_${String(find).padStart(2, "0")}.png`, k * 60 + [right, -left, third][f], `${world}/${k}/find${find}`);
     });
   });
 
@@ -151,7 +156,11 @@ function draw() {
     if (built < SKY_AT[i][2]) return [];
     const thing = document.createElement("div");
     thing.className = `thing ${name}`;
-    thing.style.cssText = `left:${SKY_AT[i][0] - half}px;top:${SKY_AT[i][1] - half}px;width:${half * 2}px;height:${half * 2}px;` +
+    // Their underside faces the planet, like everything standing on it: turn them by as much as they moved around it.
+    // The satellite's dish looks sideways in the picture, so it gets a quarter turn more.
+    const around = (px, py) => Math.atan2(px - 250, 250 - py) * 180 / Math.PI;
+    thing.style.rotate = `${around(SKY_AT[i][0], SKY_AT[i][1]) - around(x, y) + (name === "satellite" ? 90 : 0)}deg`;
+    thing.style.cssText += `;left:${SKY_AT[i][0] - half}px;top:${SKY_AT[i][1] - half}px;width:${half * 2}px;height:${half * 2}px;` +
       `background-image:url(art/sky/${sheet}.png);background-position:${half - x}px ${half - y}px;animation-delay:${-i * 3.1}s`;
     return thing;
   }));
@@ -228,7 +237,9 @@ function hover(x, y) {
   turn.pause();
   const tip = $("tip"), percent = document.createElement("b");
   percent.textContent = site.permille >= 1000 ? "✓" : `${Math.floor(site.permille / 10)} %`;
-  tip.replaceChildren(site.title || "Buch", percent);
+  const title = document.createElement("span");
+  title.textContent = site.title || "Buch";
+  tip.replaceChildren(title, percent);
   tip.classList.add("on");
 }
 

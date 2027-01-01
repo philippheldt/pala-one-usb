@@ -35,6 +35,8 @@ BAUD = 115200
 # The reader takes 120 bytes at a time and can hold 128 more while it writes to
 # its flash. Larger blocks lose their end then and have to be sent again.
 CHUNK = 240
+# At the higher speed the reader takes whole blocks (SERUP_FAST_BLOCK in the firmware)
+FAST_CHUNK = 4096
 
 
 # ---------------------------------------------------------------------------
@@ -247,23 +249,96 @@ def reset_device(port):
     dev.close()
 
 
+_connections = {}   # port -> connection of the last command, opening one takes 0.7 s
+
+
 def run_with_wake(port, attempt):
-    ser = open_ser(port)
-    result = attempt(ser, fast=True)
-    if result is not None:
-        ser.close()
+    def run(ser, fast):
+        try:
+            result = attempt(ser, fast=fast)
+        except BaseException:
+            ser.close()
+            raise
+        # After a failure the next command starts with a fresh connection
+        if result is None or (type(result) is int and result != 0):
+            ser.close()
+        else:
+            _connections[port] = ser
         return result
-    ser.close()
+
+    result = None
+    ser = _connections.pop(port, None)
+    if ser is not None:
+        try:
+            ser.reset_input_buffer()
+            result = run(ser, True)
+        except (serial.SerialException, OSError):
+            pass   # unplugged in the meantime
+        if result is not None:
+            return result
+    result = run(open_ser(port), True)
+    if result is not None:
+        return result
     print("Reader is not answering (asleep?) - waking it over USB and retrying ...")
     reset_device(port)
     time.sleep(3.0)
-    ser = open_ser(port)
-    result = attempt(ser, fast=False)
-    ser.close()
+    result = run(open_ser(port), False)
     if result is None:
         print("Reader still not responding. Check that it is plugged in.")
         return 1
     return result
+
+
+_slow_ports = set()   # the higher speed didn't work here
+
+
+def speed_up(ser, port, fast):
+    """Switches to the higher speed if the firmware knows it. Returns the block size,
+    None if the reader doesn't answer at all."""
+    if port in _slow_ports:
+        return CHUNK
+    ser.write(b"PALA:INFO\n")
+    ser.flush()
+    info = read_until(ser, ("PALA:INFO:",), deadline=(6 if fast else 15))
+    if info is None:
+        return None
+    match = re.search(r";fast=(\d+)", info)
+    if not match:
+        return CHUNK
+    ser.write(f"PALA:BAUD:{match[1]}\n".encode())
+    ser.flush()
+    if read_until(ser, ("PALA:OKBAUD",), deadline=3):
+        time.sleep(0.05)
+        ser.baudrate = int(match[1])
+        ser.reset_input_buffer()
+        ser.write(b"\nPALA:INFO\n")
+        ser.flush()
+        if read_until(ser, ("PALA:INFO:",), deadline=2):
+            return FAST_CHUNK
+    slow_down(ser, port)
+    return CHUNK
+
+
+def slow_down(ser, port):
+    """The higher speed doesn't work: wait until the reader is back at the normal one."""
+    _slow_ports.add(port)
+    ser.baudrate = BAUD
+    time.sleep(6)
+    ser.reset_input_buffer()
+    ser.write(b"\n")   # ends whatever arrived garbled
+    ser.flush()
+
+
+def normal_speed(ser):
+    if ser.baudrate == BAUD:
+        return
+    ser.write(f"PALA:BAUD:{BAUD}\n".encode())
+    ser.flush()
+    if not read_until(ser, ("PALA:OKBAUD",), deadline=5):
+        time.sleep(4)   # it goes back by itself
+    time.sleep(0.05)
+    ser.baudrate = BAUD
+    ser.reset_input_buffer()
 
 
 def cmds():
@@ -438,6 +513,19 @@ def upload_book(port, book, replace=None):
     print(f"Uploading '{name}' ({size} bytes) to {port} ...")
 
     def attempt(ser, fast):
+        chunk = speed_up(ser, port, fast)
+        if chunk is None:
+            return None
+        result = send(ser, fast, chunk)
+        if result == "slow":
+            print("The higher speed doesn't work here, trying again at the normal one ...")
+            slow_down(ser, port)
+            result = send(ser, fast, CHUNK)
+        elif chunk == FAST_CHUNK:
+            normal_speed(ser)
+        return result
+
+    def send(ser, fast, chunk):
         ser.write(f"PALA:{'REP' if replace else 'UP'}:{name}:{size}\n".encode())
         ser.flush()
 
@@ -466,9 +554,11 @@ def upload_book(port, book, replace=None):
         last = 0
         last_activity = time.time()
         resync_off = None
+        lost = 0   # times in a row that the same block didn't arrive
         with open(stream_path, "rb") as photo:
             while sent < size:
-                data = photo.read(CHUNK)
+                # After a resync only up to the end of the block
+                data = photo.read(chunk - sent % chunk)
                 if not data:
                     break
                 ser.write(data)
@@ -476,7 +566,9 @@ def upload_book(port, book, replace=None):
                 sent += len(data)
 
                 while acked < sent:
-                    if time.time() - last_activity > 30:
+                    if time.time() - last_activity > (10 if chunk == FAST_CHUNK else 30):
+                        if chunk == FAST_CHUNK:
+                            return "slow"
                         print(f"\nStall: device stopped after {acked}/{sent} bytes ({sent} sent).")
                         print("Is the reader busy (library/reader drawing)? Retry with the reader idle.")
                         return 1
@@ -486,6 +578,7 @@ def upload_book(port, book, replace=None):
                     last_activity = time.time()
                     if line.startswith("PALA:ACK:"):
                         acked = int(line[len("PALA:ACK:"):])
+                        lost = 0
                     elif line.startswith("PALA:RSYNC:"):
                         resync_off = int(line[len("PALA:RSYNC:"):])
                         break
@@ -495,6 +588,12 @@ def upload_book(port, book, replace=None):
                         return 1
 
                 if resync_off is not None:
+                    lost += 1
+                    if lost > 8:
+                        if chunk == FAST_CHUNK:
+                            return "slow"
+                        print("\nUpload failed: the same part keeps getting lost.")
+                        return 1
                     if 0 <= resync_off <= sent:
                         if resync_off != sent:
                             print(f"  resync to {resync_off} ...")
@@ -648,7 +747,8 @@ def download_book(port, remote_path, local_save_path):
             if started:
                 lines.append(line)
 
-        if started and finished or lines:
+        # Only a complete file: the sync empties the quotes on the reader afterwards
+        if started and finished:
             # An empty file is a valid answer too - no need to wake/reset
             # the reader just because there are no new quotes.
             with open(local_save_path, "w", encoding="utf-8") as f:

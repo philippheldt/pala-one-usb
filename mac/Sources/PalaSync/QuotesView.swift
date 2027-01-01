@@ -3,52 +3,51 @@ import AppKit
 
 struct QuotesView: View {
     @EnvironmentObject var store: QuoteStore
-    @Binding var selection: URL?
-    @Binding var search: String
-
-    private var selectedBook: BookNotes? {
-        store.books.first { $0.url == selection } ?? store.books.first
-    }
+    @EnvironmentObject var desk: Desk
+    let books: Bookcase
 
     var body: some View {
+        let groups = books.quoted
+        let shown = books.item(desk.book) ?? (desk.book == "all" ? nil : groups.first?.items.first)
         HStack(spacing: 0) {
-            sidebar
-                .frame(width: 260)
-            detail
+            sidebar(groups, shown)
+                .frame(width: 224)
+            detail(groups, shown)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(minHeight: 280)
-        .alert("Hinweis", isPresented: Binding(
-            get: { store.errorMessage != nil },
-            set: { if !$0 { store.errorMessage = nil } }
-        )) {
-            Button("OK") { store.errorMessage = nil }
-        } message: {
-            Text(store.errorMessage ?? "")
         }
     }
 
-    private var sidebar: some View {
+    private func sidebar(_ groups: [Bookcase.Group], _ shown: LibraryItem?) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .bold)).foregroundStyle(Look.leaf)
-                TextField("In allen Zitaten suchen", text: $search)
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Look.quiet)
+                TextField("In allen Zitaten suchen", text: $desk.search)
                     .textFieldStyle(.plain)
-                    .font(Look.font(12.5, .regular))
-                if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .font(Look.font(11.5, .regular))
+                if !desk.search.isEmpty {
+                    Button { desk.search = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless)
                         .foregroundStyle(Look.leaf)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: Look.radius).fill(Color.white))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
             .padding(12)
 
             ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(store.books) { row($0) }
+                VStack(spacing: 2) {
+                    if !groups.isEmpty {
+                        line("Alle Zitate", count: groups.flatMap(\.items).reduce(0) { $0 + $1.quoteCount },
+                             selected: desk.search.isEmpty && shown == nil) { desk.book = "all" }
+                    }
+                    ForEach(groups) { group in
+                        heading(group.title)
+                        ForEach(group.items) { item in
+                            line(item.title, count: item.quoteCount, selected: desk.search.isEmpty && item.id == shown?.id) { desk.book = item.id }
+                                .contextMenu { BookMenu(item: item) }
+                        }
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
@@ -56,48 +55,56 @@ struct QuotesView: View {
         }
     }
 
-    private func row(_ book: BookNotes) -> some View {
-        let selected = search.isEmpty && book.url == selectedBook?.url
-        return Button {
-            search = ""
-            selection = book.url
+    private func heading(_ text: String) -> some View {
+        Text(text)
+            .font(Look.font(11, .semibold))
+            .foregroundStyle(Look.quiet)
+            .padding(.horizontal, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ title: String, count: Int, selected: Bool, open: @escaping () -> Void) -> some View {
+        Button {
+            desk.search = ""
+            open()
         } label: {
-            HStack(spacing: 8) {
-                Text(book.title)
-                    .font(Look.font(12.5, selected ? .semibold : .medium))
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(Look.font(11.5, selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Look.leaf : Look.text)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                 Spacer(minLength: 0)
-                Text("\(book.quotes.count)").font(Look.number(14)).foregroundStyle(selected ? Look.leaf : Look.green).offset(y: 1)
+                Text("\(count)").font(Look.font(11)).foregroundStyle(selected ? Look.leaf : Look.quiet)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: Look.radius).fill(selected ? Look.mint : .clear))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Look.mint : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(book.title), \(book.quotes.count) Zitate")
+        .accessibilityLabel("\(title), \(count) Zitate")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .contextMenu {
-            Button("Im Finder zeigen") { store.revealInFinder(book) }
-        }
     }
 
     @ViewBuilder
-    private var detail: some View {
-        if store.books.isEmpty {
+    private func detail(_ groups: [Bookcase.Group], _ shown: LibraryItem?) -> some View {
+        let query = desk.search.trimmingCharacters(in: .whitespaces)
+        if !query.isEmpty {
+            QuoteListView(items: groups.flatMap(\.items), query: query)
+        } else if let shown {
+            BookQuotesView(item: shown).id(shown.id)
+        } else if !groups.isEmpty {
+            QuoteListView(items: groups.flatMap(\.items), query: "")
+        } else {
             EmptyStateView(
                 title: "Noch keine Zitate",
                 message: store.notesFolder == nil
                     ? "Wähle zuerst einen Sync-Ordner."
                     : "Halte beim Lesen die Taste lange gedrückt, um eine Seite als Zitat zu speichern. Nach dem nächsten Sync erscheint sie hier."
             )
-        } else if !search.trimmingCharacters(in: .whitespaces).isEmpty {
-            SearchResultsView(query: search.trimmingCharacters(in: .whitespaces))
-        } else if let book = selectedBook {
-            BookQuotesView(book: book)
-                .id(book.url)
         }
     }
 }
@@ -108,10 +115,10 @@ struct EmptyStateView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "quote.opening").font(.system(size: 36, weight: .black)).foregroundStyle(Look.green)
-            Text(title).font(Look.font(20, .bold)).foregroundStyle(Look.leaf)
+            Image(systemName: "quote.opening").font(.system(size: 24, weight: .bold)).foregroundStyle(Look.green)
+            Text(title).font(Look.font(15, .semibold)).foregroundStyle(Look.leaf)
             Text(message)
-                .font(Look.font(13, .regular))
+                .font(Look.font(12, .regular))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Look.quiet)
                 .frame(maxWidth: 360)
@@ -120,32 +127,50 @@ struct EmptyStateView: View {
     }
 }
 
+/// A book with its quotes.
 struct BookQuotesView: View {
-    let book: BookNotes
+    @EnvironmentObject var library: Library
+    @EnvironmentObject var desk: Desk
+    let item: LibraryItem
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(book.title)
-                        .font(Look.font(26, .bold))
-                        .foregroundStyle(Look.leaf)
-                        .textSelection(.enabled)
-                    Text(subtitle)
-                        .font(Look.font(12.5, .regular))
-                        .foregroundStyle(Look.quiet)
+            LazyVStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .bottom, spacing: 16) {
+                    BookFace(title: item.title, key: item.id, article: item.article, quotes: 0, image: library.cover(item))
+                        .fixedSize()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(Look.font(19, .semibold))
+                            .textSelection(.enabled)
+                        Text(subtitle)
+                            .font(Look.font(11.5, .regular))
+                            .foregroundStyle(Look.quiet)
+                        HStack(spacing: 0) {
+                            Button("Bearbeiten …") { desk.sheet = .edit(item) }
+                            Button("Zusammenführen …") { desk.sheet = .merge(item) }
+                        }
+                        .buttonStyle(LookButton())
+                        .padding(.leading, -10)
+                    }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, 4)
 
-                if book.quotes.isEmpty {
-                    Text("Keine Zitate in dieser Datei.").font(Look.font(13, .regular)).foregroundStyle(Look.quiet)
+                ForEach(item.keys.dropFirst(), id: \.self) { key in
+                    HStack {
+                        Text("Enthält auch: ").font(Look.font(11.5, .regular)) + Text(item.title(of: key)).font(Look.font(11.5, .semibold))
+                        Spacer()
+                        Button("Wieder trennen") { library.separate(key) }.buttonStyle(LookButton())
+                    }
+                    .padding(.leading, 12)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: Look.radius).fill(Look.mint.opacity(0.6)))
                 }
-                ForEach(book.sortedQuotes) { quote in
-                    QuoteCard(book: book, quote: quote)
-                }
+
+                ForEach(item.quotes) { QuoteCard(title: item.title, entry: $0) }
             }
-            .padding(.horizontal, 44)
-            .padding(.vertical, 36)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 22)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -153,47 +178,55 @@ struct BookQuotesView: View {
     }
 
     private var subtitle: String {
-        let n = book.quotes.count
-        var s = n == 1 ? "1 Zitat" : "\(n) Zitate"
-        let withNotes = book.quotes.filter { !$0.note.isEmpty }.count
-        if withNotes > 0 { s += " · \(withNotes) mit Notiz" }
-        return s
+        let quotes = item.quotes
+        var parts: [String] = item.author.isEmpty ? [] : [item.author]
+        if item.isRead { parts.append(item.date.map { "gelesen am " + ReadBook.german.string(from: $0) } ?? "gelesen") }
+        if item.pages > 0 { parts.append("etwa \(item.pages) Seiten") }
+        parts.append(quotes.isEmpty ? "keine Zitate" : quotes.count == 1 ? "1 Zitat" : "\(quotes.count) Zitate")
+        return parts.joined(separator: " · ")
     }
 }
 
-struct SearchResultsView: View {
-    @EnvironmentObject var store: QuoteStore
+/// The quotes of all books, or those with the text that is searched for.
+struct QuoteListView: View {
+    @EnvironmentObject var desk: Desk
+    let items: [LibraryItem]
     let query: String
 
-    private var results: [(BookNotes, [Quote])] {
-        store.books.compactMap { book in
-            let hits = book.sortedQuotes.filter {
-                $0.text.localizedCaseInsensitiveContains(query) ||
-                $0.note.localizedCaseInsensitiveContains(query)
+    private var results: [(item: LibraryItem, quotes: [ItemQuote])] {
+        items.compactMap { item in
+            let whole = query.isEmpty || item.title.localizedCaseInsensitiveContains(query)
+                || item.author.localizedCaseInsensitiveContains(query)
+            let hits = item.quotes.filter {
+                whole || $0.quote.text.localizedCaseInsensitiveContains(query)
+                    || $0.quote.note.localizedCaseInsensitiveContains(query)
             }
-            return hits.isEmpty ? nil : (book, hits)
+            return hits.isEmpty ? nil : (item: item, quotes: hits)
         }
     }
 
     var body: some View {
-        let res = results
-        if res.isEmpty {
-            EmptyStateView(title: "Nichts gefunden", message: "Kein Zitat und keine Notiz enthält „\(query)“.")
+        let results = self.results
+        if results.isEmpty {
+            EmptyStateView(title: "Nichts gefunden", message: "Kein Buch mit Zitaten, kein Zitat und keine Notiz enthält „\(query)“.")
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    ForEach(res, id: \.0.url) { book, quotes in
-                        Text(book.title)
-                            .font(Look.font(18, .bold))
-                            .foregroundStyle(Look.leaf)
-                            .padding(.top, 12)
-                        ForEach(quotes) { quote in
-                            QuoteCard(book: book, quote: quote)
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(results, id: \.item.id) { item, quotes in
+                        Button { desk.open(item) } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(item.title).font(Look.font(15, .semibold))
+                                Text(item.author).font(Look.font(11.5, .regular)).foregroundStyle(Look.quiet)
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .padding(.top, 8)
+                        ForEach(quotes) { QuoteCard(title: item.title, entry: $0) }
                     }
                 }
-                .padding(.horizontal, 44)
-                .padding(.vertical, 30)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 18)
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -204,8 +237,12 @@ struct SearchResultsView: View {
 
 struct QuoteCard: View {
     @EnvironmentObject var store: QuoteStore
-    let book: BookNotes
-    let quote: Quote
+    /// Of the book
+    let title: String
+    let entry: ItemQuote
+
+    private var book: BookNotes { entry.book }
+    private var quote: Quote { entry.quote }
 
     @State private var editing = false
     @State private var draftText = ""
@@ -217,16 +254,20 @@ struct QuoteCard: View {
         Group {
             if editing { editor } else { display }
         }
-        .padding(22)
+        .padding(16)
         .background(
             RoundedRectangle(cornerRadius: Look.radius).fill(Color.white)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: Look.radius).strokeBorder(editing ? Look.green : .clear, lineWidth: 2)
+            RoundedRectangle(cornerRadius: Look.radius).strokeBorder(editing ? Look.green : .clear, lineWidth: 1.5)
         )
         .onHover { hovering = $0 }
         .confirmationDialog("Dieses Zitat löschen?", isPresented: $confirmDelete) {
-            Button("Löschen", role: .destructive) { store.delete(book, quote) }
+            Button("Löschen", role: .destructive) {
+                if store.delete(book, quote) {
+                    for copy in entry.copies { store.delete(copy.book, copy.quote) }
+                }
+            }
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text("Das Zitat und seine Notiz werden aus der Datei entfernt.")
@@ -236,28 +277,25 @@ struct QuoteCard: View {
     // MARK: Display (no Markdown characters visible)
 
     private var display: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: "quote.opening")
-                .font(.system(size: 20, weight: .black))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Look.green)
                 .padding(.top, 3)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(quote.text)
-                    .font(Look.font(15, .regular))
-                    .lineSpacing(4)
+                    .font(Look.font(13, .regular))
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 10) {
                     if let page = quote.pageLabel {
                         Text(page)
-                            .font(Look.font(11, .semibold))
-                            .foregroundStyle(Look.leaf)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Look.mint))
+                            .font(Look.font(11, .regular))
+                            .foregroundStyle(Look.quiet)
                     }
                     Spacer()
                     actions
@@ -268,16 +306,18 @@ struct QuoteCard: View {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "note.text")
                             .foregroundStyle(Color(hex: 0xf1990e))
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 11))
+                            .padding(.top, 2)
                         Text(Self.renderNote(quote.note))
-                            .font(Look.font(13, .regular))
-                            .lineSpacing(3)
+                            .font(Look.font(12, .regular))
+                            .lineSpacing(2)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(12)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: Look.radius).fill(Look.sand))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Look.sand))
                 }
             }
         }
@@ -300,14 +340,14 @@ struct QuoteCard: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
         }
-        .font(Look.font(12))
+        .font(Look.font(11))
         .foregroundStyle(Look.leaf)
     }
 
     @ViewBuilder
     private var menuItems: some View {
         Button("Bearbeiten") { startEditing() }
-        Button("Zitat kopieren") { store.copy(quote, from: book) }
+        Button("Zitat kopieren") { store.copy(quote, title: title) }
         Divider()
         Button("Löschen …", role: .destructive) { confirmDelete = true }
     }
@@ -353,6 +393,10 @@ struct QuoteCard: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Sichern") {
                     if store.update(book, quote, text: draftText, note: draftNote) {
+                        for copy in entry.copies {   // or the old text would appear again
+                            store.update(copy.book, copy.quote, text: draftText,
+                                         note: copy.quote.note == quote.note ? draftNote : copy.quote.note)
+                        }
                         editing = false
                     }
                 }
