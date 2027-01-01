@@ -114,23 +114,24 @@ def greenhouse(a, n):
 
 
 def half_timbered(a, n):
-    a.box(-30, B, 30, 26, WHITE, O_DARK)
+    TIMBER = a.tone(O_DARK, "#5b4131")   # on the Mac the walls are framed in the colour of the beams
+    a.box(-30, B, 30, 26, WHITE, TIMBER)
     a.arch(-14, 0, 13, 20, O_DARK)
-    a.box(8, 6, 20, 17, SKY, O_DARK, 4)
+    a.box(8, 6, 20, 17, SKY, TIMBER, 4)
     if n == 1:
         return
-    a.box(-36, 26, 36, 54, WHITE, O_DARK)
+    a.box(-36, 26, 36, 54, WHITE, TIMBER)
     if n >= 3:
-        a.line([(-34, 28), (-18, 52)], O_DARK, 4.5)
-        a.line([(34, 28), (18, 52)], O_DARK, 4.5)
-        a.line([(-12, 28), (-12, 52)], O_DARK, 4.5)
-        a.line([(12, 28), (12, 52)], O_DARK, 4.5)
-        a.box(-7, 34, 7, 46, SKY, O_DARK, 4)
+        a.line([(-34, 28), (-18, 52)], TIMBER, 4.5)
+        a.line([(34, 28), (18, 52)], TIMBER, 4.5)
+        a.line([(-12, 28), (-12, 52)], TIMBER, 4.5)
+        a.line([(12, 28), (12, 52)], TIMBER, 4.5)
+        a.box(-7, 34, 7, 46, SKY, TIMBER, 4)
     if n >= 4 or n == 2:
         a.poly([(-43, 54), (43, 54), (0, 104 if n > 3 else 82)], RED if n > 3 else BROWN, O_DARK)
     if n >= 4:
-        a.poly([(-22, 57), (22, 57), (0, 84)], WHITE, O_DARK, 4.5)
-        a.line([(0, 57), (0, 82)], O_DARK, 4)
+        a.poly([(-22, 57), (22, 57), (0, 84)], WHITE, TIMBER, 4.5)
+        a.line([(0, 57), (0, 82)], TIMBER, 4)
     if n == 3:
         a.poly([(-43, 54), (43, 54), (0, 92)], BROWN, O_DARK)
     if n >= 5:
