@@ -12,16 +12,18 @@ const FILL = Color.dynamic(new Color("#499475"), new Color("#78b195"))
 async function load() {
   const files = FileManager.local()
   const kept = files.joinPath(files.documentsDirectory(), "leseplanet.json")
+  let problem = "Keine Verbindung zu pCloud"
   try {
     const request = new Request(LINK + (LINK.includes("?") ? "&" : "?") + "t=" + Date.now())
     request.timeoutInterval = 15
     const text = await request.loadString()
+    problem = "Hinter dem Link liegt kein Planet. In Pala Sync „Aufs iPhone“ öffnen und den Link prüfen."
     const state = JSON.parse(text)
     if (!state.picture) throw new Error("kein Planet")
     files.writeString(kept, text)
     return state
   } catch (error) {
-    return files.fileExists(kept) ? JSON.parse(files.readString(kept)) : null
+    return files.fileExists(kept) ? JSON.parse(files.readString(kept)) : { problem }
   }
 }
 
@@ -60,8 +62,8 @@ function build(state, family) {
   widget.backgroundColor = PAPER
   widget.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000)
   widget.setPadding(8, 8, 8, 8)
-  if (!state) {
-    const text = widget.addText("Der Planet kommt nach dem nächsten Sync")
+  if (state.problem) {
+    const text = widget.addText(state.problem)
     text.font = Font.mediumRoundedSystemFont(13)
     text.textColor = QUIET
     text.centerAlignText()

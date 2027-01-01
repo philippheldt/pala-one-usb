@@ -56,7 +56,10 @@ final class PhoneWidgetTests: XCTestCase {
     func testScript() throws {
         XCTAssertNil(PhoneWidget.url("filedn.eu/x"))
         XCTAssertNil(PhoneWidget.url("http://example.com/x"))
-        XCTAssertNotNil(PhoneWidget.url(" https://example.com/leseplanet.json\n"))
+        for link in [" https://example.com/a/leseplanet.json\n", "https://example.com/a/", "https://example.com/a"] {
+            XCTAssertEqual(PhoneWidget.url(link)?.absoluteString, "https://example.com/a/leseplanet.json")
+        }
+        XCTAssertEqual(PhoneWidget.url("https://example.com/show?code=1")?.absoluteString, "https://example.com/show?code=1")
         try XCTSkipIf(PlanetView.pageFolder() == nil, "needs PALA_PLANET_DIR")
         let script = try XCTUnwrap(PhoneWidget.script(link: "https://example.com/leseplanet.json"))
         XCTAssertTrue(script.contains("const LINK = \"https://example.com/leseplanet.json\""))

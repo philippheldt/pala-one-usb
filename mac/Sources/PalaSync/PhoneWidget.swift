@@ -64,10 +64,11 @@ final class PhoneWidget: ObservableObject {
         }
     }
 
+    /// The file behind the link. pCloud's public folder also gives links to a whole folder.
     static func url(_ text: String) -> URL? {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme == "https", url.host != nil else { return nil }
-        return url
+        return url.pathExtension.isEmpty && url.query == nil ? url.appendingPathComponent(fileName) : url
     }
 
     /// What the iPhone would get from the link. nil if that is the file as it is now.
@@ -81,7 +82,7 @@ final class PhoneWidget: ObservableObject {
         do {
             let (data, _) = try await URLSession.shared.data(for: URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
             guard (try? JSONDecoder().decode(State.self, from: data)) != nil else {
-                return "Hinter dem Link liegt nicht die Datei selbst. Entweder lädt pCloud sie noch hoch, oder es ist ein Link zu einer Download-Seite oder zum Ordner."
+                return "Hinter dem Link liegt nicht die Datei selbst. Entweder lädt pCloud sie noch hoch, oder es ist ein Link zu einer Download-Seite oder zu einem anderen Ordner."
             }
             return data == (try? Data(contentsOf: file)) ? nil : "Der Link stimmt, zeigt aber noch einen älteren Stand. Warte kurz und prüfe noch einmal."
         } catch {
@@ -174,7 +175,7 @@ struct PhoneView: View {
                     .buttonStyle(LookButton(main: phone.folder == nil))
                     .help(phone.folder?.path ?? "")
             }
-            step(2, "Link einfügen", "In pCloud den direkten Link dieser Datei kopieren.") {
+            step(2, "Link einfügen", "In pCloud den direkten Link dieser Datei oder ihres Ordners kopieren.") {
                 HStack(spacing: 6) {
                     TextField("https://…", text: $phone.link).modifier(LookField())
                         .onChange(of: phone.link) { _ in check = .none; copied = false }

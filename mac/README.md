@@ -36,7 +36,7 @@ Er steht unter „Auf dem Pala“ rechts neben den Büchern, gezeichnet mit den 
 ### Als Widget auf dem iPhone
 **Aufs iPhone** unter dem Planeten führt durch die Einrichtung. Du brauchst den Public Folder von pCloud und die kostenlose App [Scriptable](https://scriptable.app).
 1. Den Public Folder wählen. Die App legt dort `leseplanet.json` ab, mit dem Bild des Planeten und den Titeln der Bücher, die du gerade liest.
-2. Den direkten Link dieser Datei aus pCloud einfügen und prüfen lassen.
+2. Den direkten Link dieser Datei oder ihres Ordners aus pCloud einfügen und prüfen lassen.
 3. Das Skript kopieren, in Scriptable als neues Skript einfügen und im Widget auswählen.
 
 Nach jedem Sync schreibt die App die Datei neu, wenn sich etwas geändert hat. Wann das iPhone sie holt, entscheidet iOS, meist innerhalb einer Stunde. Wer den Link kennt, kann Planet und Titel sehen.
