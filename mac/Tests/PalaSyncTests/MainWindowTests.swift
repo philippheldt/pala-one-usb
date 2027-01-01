@@ -110,6 +110,12 @@ final class MainWindowTests: XCTestCase {
         try await picture(ImportView(), model, "9-import")
         let list = [GoodreadsBook(title: "Faust", author: "Johann Wolfgang von Goethe"), GoodreadsBook(title: "Siddhartha", author: "Hermann Hesse", finished: "2019-04-01")]
         try await picture(ImportView(found: list, fileName: "goodreads_library_export.csv"), model, "9-import2")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "PhoneViewTest"))
+        defer { defaults.removePersistentDomain(forName: "PhoneViewTest") }
+        let phone = PhoneWidget(defaults: defaults)
+        phone.use(folder)
+        phone.link = "https://example.com/leseplanet.json"
+        try await picture(PhoneView(phone: phone), model, "11-iphone")
     }
 
     private static let history = """

@@ -26,7 +26,7 @@ struct PlanetView: NSViewRepresentable {
         context.coordinator.show(planet, in: web)
     }
 
-    private static func pageFolder() -> URL? {
+    static func pageFolder() -> URL? {
         if let url = Bundle.main.resourceURL?.appendingPathComponent("planet"),
            FileManager.default.fileExists(atPath: url.appendingPathComponent("index.html").path) { return url }
         // Development fallback: folder made by mac/planet/collect.sh

@@ -33,6 +33,7 @@ final class SyncModel: ObservableObject {
 
     let quoteStore = QuoteStore()
     let library = Library()
+    let phone = PhoneWidget()
 
     private enum Keys {
         static let folder = "sourceFolder"
@@ -114,6 +115,20 @@ final class SyncModel: ObservableObject {
             !item.article && !item.id.contains("bibelfuerheute") && (item.author.isEmpty || library.cover(item) == nil)
         }
         library.want(items.map { WantedBook(key: $0.id, title: $0.title, author: $0.author.isEmpty ? nil : $0.author, isbn: $0.isbn) })
+    }
+
+    /// Planet and current books for the widget on the iPhone, if it is set up.
+    func updatePhone() {
+        guard let planet = planetJSON, phone.folder != nil else { return }
+        let bookcase = self.bookcase
+        let current = books.compactMap { book -> PhoneWidget.Book? in
+            guard let item = bookcase.item(bookKey(book.file)), !item.article, !book.finished,
+                  let percent = book.percent, percent > 0 else { return nil }
+            return PhoneWidget.Book(title: item.title, percent: percent)
+        }
+        Task { @MainActor in
+            if let problem = await phone.update(planet: planet, books: Array(current.prefix(3))) { appendLog(problem) }
+        }
     }
 
     // MARK: - USB monitoring
@@ -340,6 +355,7 @@ final class SyncModel: ObservableObject {
         isSyncing = false
         quoteStore.reload()
         refreshLibrary()
+        updatePhone()
         currentStep = ""
         progress = nil
         if planetOnly { return }

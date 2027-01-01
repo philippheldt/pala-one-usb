@@ -76,7 +76,7 @@ final class Desk: ObservableObject {
     enum Area: Hashable { case pala, read, quotes }
 
     enum Sheet: Identifiable {
-        case add, edit(LibraryItem), merge(LibraryItem), importList
+        case add, edit(LibraryItem), merge(LibraryItem), importList, phone
 
         var id: String {
             switch self {
@@ -84,6 +84,7 @@ final class Desk: ObservableObject {
             case .edit(let item): return "edit " + item.id
             case .merge(let item): return "merge " + item.id
             case .importList: return "import"
+            case .phone: return "phone"
             }
         }
     }
@@ -134,6 +135,7 @@ struct MainView: View {
                 case .edit(let item): EditBookView(item: item, books: books)
                 case .merge(let item): MergeView(item: item, books: books)
                 case .importList: ImportView()
+                case .phone: PhoneView(phone: model.phone)
                 }
             }
             .foregroundStyle(Look.text)
@@ -237,10 +239,15 @@ struct PalaView: View {
                 .padding(.vertical, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            PlanetView(planet: model.planetJSON)
-                .frame(width: PlanetView.size.width, height: PlanetView.size.height)
-                .padding(.horizontal, 24)
-                .accessibilityLabel("Leseplanet")
+            VStack(spacing: 6) {
+                PlanetView(planet: model.planetJSON)
+                    .frame(width: PlanetView.size.width, height: PlanetView.size.height)
+                    .accessibilityLabel("Leseplanet")
+                Button { desk.sheet = .phone } label: { Label("Aufs iPhone", systemImage: "iphone") }
+                    .buttonStyle(LookButton())
+                    .help("Den Planeten als Widget auf dem iPhone zeigen")
+            }
+            .padding(.horizontal, 24)
         }
         .background(Color.white)
     }

@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Title and hint of a sheet, its content, and the buttons below.
-private struct SheetFrame<Content: View, Buttons: View>: View {
+struct SheetFrame<Content: View, Buttons: View>: View {
     let title: String
     let hint: String
     var width: CGFloat = 460
