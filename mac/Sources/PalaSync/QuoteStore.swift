@@ -134,8 +134,8 @@ final class QuoteStore: ObservableObject {
         modify(book, quote) { doc, idx in doc.quotes.remove(at: idx) }
     }
 
-    func copy(_ quote: Quote, from book: BookNotes) {
-        var s = "„\(quote.text)“ – \(book.title)"
+    func copy(_ quote: Quote, title: String) {
+        var s = "„\(quote.text)“ – \(title)"
         if let p = quote.pageLabel { s += ", \(p)" }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)

@@ -9,10 +9,14 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
    Alternativ im Terminal: `xattr -dr com.apple.quarantine "/Applications/Pala Sync.app"`
 
 ## Bedienung
-- **Das Fenster** zeigt alles auf einen Blick: oben Status und **Synchronisieren**, darunter die Bücher auf dem Pala mit Lesefortschritt, dann deine Zitate und ganz unten die Einstellungen. Ein Klick auf das Planeten-Symbol im Dock öffnet es. Ohne Pala siehst du den zuletzt abgeholten Stand.
-- **Regal**: Bücher stehen als Einbände da, Artikel (Texte unter 60 KB, rund 10.000 Wörter) rechts daneben als Papierblätter. Artikel bekommen kein Haus auf dem Leseplaneten. Auf dem Pala haben sie in der Bücherliste ebenfalls ein Blatt statt eines Buchs. Die Zahl auf einem Buch sind seine Zitate, ein Klick zeigt sie. Den Fortschritt aller Bücher kennt erst die aktuelle Pala-Firmware, vorher nur den der Bücher auf dem Leseplaneten.
-- **Gelesen**: Links stehen unter dem Regal auch alle fertig gelesenen Bücher, nach Jahren. Ein Klick auf das Jahr zeigt die Statistik, ein Klick auf ein Buch seine Zitate. Das Lesedatum ist der Tag, an dem der Sync das Buch als fertig erkannt hat; ein Klick darauf ändert es. Was schon vor dieser Funktion gelesen war, steht unter „Ohne Lesedatum“. Die Liste liegt als `.pala_history.json` im Sync-Ordner.
-- **Titelbilder**: Aus EPUBs nimmt der Sync das enthaltene Bild. Für andere Bücher sucht die App bei Apple Books und Open Library nach genau diesem Titel und sendet dabei nur den Titel. **Titelbilder suchen** schaltet das aus. Rechtsklick auf ein Buch: eigenes Bild wählen oder entfernen. Die Bilder liegen in `.pala_covers` im Sync-Ordner.
+- **Das Fenster** hat drei Bereiche, umschaltbar oben in der Mitte: **Auf dem Pala**, **Gelesen** und **Zitate**. Status, **Synchronisieren** und die Einstellungen sind immer zu sehen. Ein Klick auf das Planeten-Symbol im Dock öffnet es. Ohne Pala siehst du den zuletzt abgeholten Stand.
+- **Auf dem Pala**: Bücher und Artikel (Texte unter 60 KB, rund 10.000 Wörter) mit Lesefortschritt, daneben der Leseplanet. Artikel bekommen dort kein Haus. Die Zahl auf einem Buch sind seine Zitate, ein Klick zeigt sie. Den Fortschritt aller Bücher kennt erst die aktuelle Pala-Firmware, vorher nur den der Bücher auf dem Leseplaneten.
+- **Gelesen**: alle gelesenen Bücher mit Statistik, nach Jahr oder nach Autor. Das Lesedatum ist der erste Sync, bei dem ein Buch auf 100 % steht oder nicht mehr auf dem Pala ist. Was beim allerersten Sync schon fertig war, steht unter „Ohne Datum“. **Buch hinzufügen** ist für Bücher, die nie auf dem Pala waren.
+- **Liste importieren**: liest die Datei, die Goodreads unter *My Books → Import and export* erstellt, oder die einer App mit demselben Format. Übernommen werden nur gelesene Bücher. Vorhandene werden ergänzt, nichts wird überschrieben.
+- **Bearbeiten**: Titel, Autor, Seiten, Buch oder Artikel, Lesedatum und Titelbild jedes Buchs. Deine Werte überschreibt kein Sync. Ohne das Häkchen bei „Gelesen“ zählt ein Buch nicht mehr, zum Beispiel wenn du es abgebrochen hast.
+- **Zusammenführen**: macht aus zwei Exemplaren eines Buchs eines, mit allen Zitaten. Die Dateien in `Notes` bleiben dabei unverändert, **Wieder trennen** macht es rückgängig.
+- **Titelbilder und Autoren**: Aus EPUBs nimmt der Sync das enthaltene Bild und den Autor. Für andere Bücher sucht die App bei Apple Books und Open Library nach genau diesem Titel und sendet dabei nur Titel, Autor und ISBN. **Titelbilder suchen** schaltet das aus. Bei „Titelbild ändern“ wählst du eine andere Ausgabe oder ein eigenes Bild.
+- **Dateien im Sync-Ordner**: Löschst du ein Buch am Pala, kommt seine Datei in den Ordner `Gelesen`. Was darin liegt, geht nicht auf den Pala; zum erneuten Lesen zurück in den Sync-Ordner legen. Die Leseliste ist `.pala_history.json`, die Bilder liegen in `.pala_covers`.
 - **Aussehen**: Farben und Schrift (Poppins; Lizenz in `mac/fonts`) stammen aus feedbackplanet. Ein Stern unter einem Buch heißt: fertig gelesen.
 - **Zitate**: suchen, kopieren, mit Notizen versehen, bearbeiten (Doppelklick) und löschen. Sie liegen als Markdown im Ordner `Notes`. Der Sync hängt neue Zitate an und lässt deine Änderungen stehen.
 - Das Buch-Symbol in der Menüleiste zeigt den Status und dasselbe Menü. Bei voller Menüleiste kann es hinter der Notch verschwinden. Ein gefülltes Buch heißt: Pala ist verbunden.
@@ -25,7 +29,7 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 - **Protokoll**: Fortschritt und vollständige Ausgabe. Das Protokoll liegt zusätzlich unter `~/Library/Logs/PalaSync.log`.
 
 ## Leseplanet
-Er steht im Fenster rechts neben dem Regal, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet), und zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Ohne Pala siehst du den zuletzt abgeholten Stand.
+Er steht unter „Auf dem Pala“ rechts neben den Büchern, gezeichnet mit den farbigen Bildern von [feedbackplanet](https://github.com/philippheldt/feedbackplanet), und zeigt dieselben Gebäude, Pflanzen, Fundstücke und Schäden wie der Pala. Ohne Pala siehst du den zuletzt abgeholten Stand.
 - Maus auf ein Gebäude: Buchtitel und Lesefortschritt
 - Bei mehreren Welten blättern die Pfeile unten.
 

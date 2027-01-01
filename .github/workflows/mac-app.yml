@@ -29,19 +29,18 @@ jobs:
       - name: Unit tests
         working-directory: mac
         env:
-          PALA_PICTURE: ${{ runner.temp }}/window.jpg
-          PALA_YEAR_PICTURE: ${{ runner.temp }}/year.jpg
+          PALA_PICTURES: ${{ runner.temp }}/pictures
           PALA_FONTS_DIR: ${{ github.workspace }}/mac/fonts
           PALA_PLANET_DIR: ${{ runner.temp }}/planet
         run: |
           planet/collect.sh "$PALA_PLANET_DIR"
+          mkdir -p "$PALA_PICTURES"
           swift test
-          echo "::group::Picture of the window (base64)"
-          base64 -i "$PALA_PICTURE"
-          echo "::endgroup::"
-          echo "::group::Picture of the year (base64)"
-          base64 -i "$PALA_YEAR_PICTURE"
-          echo "::endgroup::"
+          for picture in "$PALA_PICTURES"/*.jpg; do
+            echo "::group::Picture $(basename "$picture") (base64)"
+            base64 -i "$picture"
+            echo "::endgroup::"
+          done
 
       - name: Build app
         env:

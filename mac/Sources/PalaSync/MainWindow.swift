@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Everything in one window: the shelf, the reading planet, the quotes, sync and settings.
+/// Everything in one window: what is on the Pala, what was read, the quotes, sync and settings.
 /// Managed with AppKit so it stays closed when macOS starts the app at login.
 enum MainWindow {
     private static var window: NSWindow?
@@ -71,38 +71,107 @@ struct ShelfBook: Identifiable, Equatable {
     }
 }
 
+/// Where in the window the user is.
+final class Desk: ObservableObject {
+    enum Area: Hashable { case pala, read, quotes }
+
+    enum Sheet: Identifiable {
+        case add, edit(LibraryItem), merge(LibraryItem), importList
+
+        var id: String {
+            switch self {
+            case .add: return "add"
+            case .edit(let item): return "edit " + item.id
+            case .merge(let item): return "merge " + item.id
+            case .importList: return "import"
+            }
+        }
+    }
+
+    @Published var area = Area.pala
+    /// Key of the book whose quotes are shown, "all" for those of all books
+    @Published var book: String?
+    @Published var search = ""
+    @Published var sheet: Sheet?
+
+    func open(_ item: LibraryItem) {
+        search = ""
+        book = item.id
+        area = .quotes
+    }
+}
+
 struct MainView: View {
     @EnvironmentObject var model: SyncModel
     @EnvironmentObject var store: QuoteStore
     @EnvironmentObject var library: Library
-    /// Key of a book, or "year:2026"
-    @State var selection: String?
-    @State private var search = ""
+    @StateObject var desk = Desk()
 
     var body: some View {
+        let books = Bookcase(notes: store.books, read: library.read, shelf: model.books, info: library.info)
         VStack(spacing: 0) {
             header
-            HStack(alignment: .bottom, spacing: 0) {
-                ShelfView(books: model.books, notes: store.books) { note in
-                    search = ""
-                    selection = note.key
+            line
+            Group {
+                switch desk.area {
+                case .pala: PalaView(books: books)
+                case .read: ReadView(books: books)
+                case .quotes: QuotesView(books: books)
                 }
-                PlanetView(planet: model.planetJSON)
-                    .frame(width: PlanetView.size.width, height: PlanetView.size.height)
-                    .padding(.trailing, 8)
-                    .accessibilityLabel("Leseplanet")
             }
-            .background(Color.white)
-            QuotesView(selection: $selection, search: $search)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            line
             settings
         }
-        .frame(minWidth: 820, minHeight: 540)
+        .frame(minWidth: 940, minHeight: 540)
         .background(Look.page)
         .foregroundStyle(Look.text)
         .tint(Look.ground)
+        .sheet(item: $desk.sheet) { sheet in
+            Group {
+                switch sheet {
+                case .add: EditBookView(item: nil, books: books)
+                case .edit(let item): EditBookView(item: item, books: books)
+                case .merge(let item): MergeView(item: item, books: books)
+                case .importList: ImportView()
+                }
+            }
+            .foregroundStyle(Look.text)
+            .tint(Look.ground)
+            .background(Color.white)
+        }
+        .alert("Hinweis", isPresented: Binding(
+            get: { desk.sheet == nil && (store.errorMessage ?? library.errorMessage) != nil },
+            set: { if !$0 { store.errorMessage = nil; library.errorMessage = nil } }
+        )) {
+            Button("OK") { store.errorMessage = nil; library.errorMessage = nil }
+        } message: {
+            Text(store.errorMessage ?? library.errorMessage ?? "")
+        }
+        .environmentObject(desk)
     }
 
+    private var line: some View { Color(hex: 0xe6eae8).frame(height: 1) }
+
     private var header: some View {
+        HStack(spacing: 10) {
+            status.frame(maxWidth: .infinity, alignment: .leading)
+            LookSegments(items: [(.pala, "Auf dem Pala"), (.read, "Gelesen"), (.quotes, "Zitate")], selection: $desk.area)
+            HStack(spacing: 10) {
+                Button("Protokoll") { LogWindow.show(model: model) }
+                Button("Synchronisieren") { model.startSync() }
+                    .buttonStyle(LookButton(main: true))
+                    .disabled(model.isSyncing)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .buttonStyle(LookButton())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Color.white)
+    }
+
+    private var status: some View {
         HStack(spacing: 10) {
             Circle()
                 .fill(model.lastFailed ? Look.red : model.deviceConnected ? Look.green : Color(hex: 0xcfd8d4))
@@ -115,16 +184,7 @@ struct MainView: View {
                     Text(summary).font(Look.font(11, .regular)).foregroundStyle(Look.quiet).lineLimit(1)
                 }
             }
-            Spacer()
-            Button("Protokoll") { LogWindow.show(model: model) }
-            Button("Synchronisieren") { model.startSync() }
-                .buttonStyle(LookButton(main: true))
-                .disabled(model.isSyncing)
         }
-        .buttonStyle(LookButton())
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .background(Color.white)
     }
 
     private var settings: some View {
@@ -136,7 +196,7 @@ struct MainView: View {
                 set: { model.setLaunchAtLogin($0) }
             ))
             Toggle("Titelbilder suchen", isOn: $library.searchCovers)
-                .help("Sucht fehlende Titelbilder bei Apple Books und Open Library. Dafür wird nur der Buchtitel gesendet.")
+                .help("Sucht fehlende Titelbilder und Autoren bei Apple Books und Open Library. Gesendet werden nur Titel, Autor und ISBN.")
             Spacer()
             Button { model.chooseFolder() } label: {
                 Label(model.sourceFolder?.lastPathComponent ?? "Ordner wählen …", systemImage: "folder")
@@ -154,48 +214,60 @@ struct MainView: View {
     }
 }
 
-/// The books on the Pala, and the articles as sheets next to them.
-struct ShelfView: View {
+/// What is on the Pala, and the reading planet next to it.
+struct PalaView: View {
+    @EnvironmentObject var model: SyncModel
     @EnvironmentObject var library: Library
-    let books: [ShelfBook]
-    let notes: [BookNotes]
-    let open: (BookNotes) -> Void
+    @EnvironmentObject var desk: Desk
+    let books: Bookcase
 
     var body: some View {
-        Group {
-            if books.isEmpty {
-                Text("Deine Bücher erscheinen hier, sobald der Pala angesteckt ist.")
-                    .font(Look.font(12.5, .regular))
-                    .foregroundStyle(Look.quiet)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: PlanetView.size.height)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(alignment: .bottom, spacing: 12) {
-                        group(books.filter { !$0.article })
-                        if books.contains(where: \.article) && books.contains(where: { !$0.article }) {
-                            Spacer().frame(width: 12)
-                        }
-                        group(books.filter(\.article))
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    if model.books.isEmpty {
+                        Text("Deine Bücher erscheinen hier, sobald der Pala angesteckt ist.")
+                            .font(Look.font(12.5, .regular))
+                            .foregroundStyle(Look.quiet)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 14)
-                    .padding(.bottom, 8)
+                    shelf("Bücher", model.books.filter { !isArticle($0) })
+                    shelf("Artikel", model.books.filter(isArticle))
                 }
+                .padding(.leading, 32)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            PlanetView(planet: model.planetJSON)
+                .frame(width: PlanetView.size.width, height: PlanetView.size.height)
+                .padding(.horizontal, 24)
+                .accessibilityLabel("Leseplanet")
         }
-        .frame(maxWidth: .infinity)
+        .background(Color.white)
     }
 
-    private func group(_ books: [ShelfBook]) -> some View {
-        ForEach(books) { book in
-            let note = notes.first { $0.key == bookKey(book.file) }
-            Button { if let note { open(note) } } label: {
-                BookCover(book: book, quotes: note?.quotes.count ?? 0, image: library.covers[bookKey(book.file)])
+    private func isArticle(_ book: ShelfBook) -> Bool { books.item(bookKey(book.file))?.article ?? book.article }
+
+    @ViewBuilder
+    private func shelf(_ title: String, _ list: [ShelfBook]) -> some View {
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title).font(Look.font(14, .semibold))
+                    Text("\(list.count)").font(Look.font(11, .regular)).foregroundStyle(Look.quiet)
+                }
+                Flow(spacing: 14, lineSpacing: 14) {
+                    ForEach(list) { book in
+                        if let item = books.item(bookKey(book.file)) {
+                            Button { desk.open(item) } label: {
+                                BookCover(book: book, item: item, image: library.cover(item))
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { BookMenu(item: item) }
+                            .help(item.title + (item.author.isEmpty ? "" : " – " + item.author))
+                        }
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .contextMenu { if !book.article { CoverMenu(name: book.file) } }
-            .help((book.article ? "Artikel: " : "") + book.title + (note == nil ? "" : " – Zitate zeigen"))
         }
     }
 }
@@ -203,19 +275,19 @@ struct ShelfView: View {
 /// A book on the shelf with its progress below.
 struct BookCover: View {
     let book: ShelfBook
-    let quotes: Int
+    let item: LibraryItem
     let image: NSImage?
 
     var body: some View {
         VStack(spacing: 0) {
-            BookFace(file: book.file, article: book.article, quotes: quotes, image: image)
+            BookFace(title: item.title, key: item.id, article: item.article, quotes: item.quoteCount, image: image)
             ZStack { caption }   // keeps its height when there's nothing to say
                 .padding(.top, 3)
                 .frame(width: BookFace.width, height: 26)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((book.article ? "Artikel: " : "") + book.title + (book.percent.map { ", \($0) Prozent gelesen" } ?? ""))
+        .accessibilityLabel((item.article ? "Artikel: " : "") + item.title + (book.percent.map { ", \($0) Prozent gelesen" } ?? ""))
     }
 
     @ViewBuilder
@@ -236,12 +308,12 @@ struct BookCover: View {
 struct BookFace: View {
     static let width: CGFloat = 80
     static let height: CGFloat = 108
-    let file: String
+    let title: String
+    /// Decides on the colour
+    let key: String
     let article: Bool
     let quotes: Int
     let image: NSImage?
-
-    private var title: String { SyncModel.prettyName(file) }
 
     private struct Paint { let line, fill, text: Color }
 
@@ -255,7 +327,7 @@ struct BookFace: View {
 
     /// The same book always gets the same colour.
     private var paint: Paint {
-        let sum = file.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF }
+        let sum = key.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF }
         return Self.paints[sum % Self.paints.count]
     }
 
@@ -332,15 +404,16 @@ struct BookFace: View {
 }
 
 /// For the right mouse button on a book.
-struct CoverMenu: View {
-    @EnvironmentObject var library: Library
-    let name: String
+struct BookMenu: View {
+    @EnvironmentObject var desk: Desk
+    @EnvironmentObject var store: QuoteStore
+    let item: LibraryItem
 
     var body: some View {
-        Button("Titelbild wählen …") { library.chooseCover(name) }
-        if library.covers[bookKey(name)] != nil {
-            Button("Titelbild entfernen") { library.removeCover(name) }
-        }
+        Button("Zitate zeigen") { desk.open(item) }
+        Button("Bearbeiten …") { desk.sheet = .edit(item) }
+        Button("Zusammenführen …") { desk.sheet = .merge(item) }
+        if let notes = item.notes.first { Button("Notizen im Finder zeigen") { store.revealInFinder(notes) } }
     }
 }
 

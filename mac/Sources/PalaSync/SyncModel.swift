@@ -103,12 +103,17 @@ final class SyncModel: ObservableObject {
         return deviceConnected ? "Pala verbunden" : "Pala nicht verbunden"
     }
 
-    /// The reading list as the sync left it, and covers for all books in the window.
+    var bookcase: Bookcase {
+        Bookcase(notes: quoteStore.books, read: library.read, shelf: books, info: library.info)
+    }
+
+    /// The reading list as the sync left it, and covers and authors for all books in the window.
     func refreshLibrary() {
         library.reload()
-        let articles = Set((books.filter(\.article).map(\.file) + library.read.filter(\.article).map(\.name)).map(bookKey))
-        let names = books.map(\.file) + library.read.map(\.name)
-        library.wantCovers(names.filter { !articles.contains(bookKey($0)) && !bookKey($0).contains("bibelfuerheute") })
+        let items = bookcase.items.filter { item in
+            !item.article && !item.id.contains("bibelfuerheute") && (item.author.isEmpty || library.cover(item) == nil)
+        }
+        library.want(items.map { WantedBook(key: $0.id, title: $0.title, author: $0.author.isEmpty ? nil : $0.author, isbn: $0.isbn) })
     }
 
     // MARK: - USB monitoring
@@ -391,7 +396,7 @@ final class SyncModel: ObservableObject {
         let up = s["uploaded"] ?? 0, read = s["deleted_local"] ?? 0
         let removed = s["deleted_pala"] ?? 0, quotes = s["quotes"] ?? 0, failed = s["upload_failed"] ?? 0
         if up > 0 { parts.append(up == 1 ? "1 Buch hochgeladen" : "\(up) Bücher hochgeladen") }
-        if read > 0 { parts.append(read == 1 ? "1 gelesenes entfernt" : "\(read) gelesene entfernt") }
+        if read > 0 { parts.append(read == 1 ? "1 gelesenes abgelegt" : "\(read) gelesene abgelegt") }
         if removed > 0 { parts.append("\(removed) vom Pala gelöscht") }
         let repaired = s["repaired"] ?? 0
         if repaired > 0 { parts.append(repaired == 1 ? "1 Buch repariert" : "\(repaired) Bücher repariert") }

@@ -4,7 +4,8 @@ import WebKit
 /// The reading planet, on a transparent background. The picture itself is the page
 /// in mac/planet.
 struct PlanetView: NSViewRepresentable {
-    static let size = CGSize(width: 200, height: 186)
+    private static let zoom: CGFloat = 1.5
+    static let size = CGSize(width: 200 * zoom, height: 186 * zoom)
     /// Reading planet as JSON, as last seen on the Pala.
     let planet: String?
 
@@ -13,6 +14,7 @@ struct PlanetView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let web = PlanetWebView(frame: CGRect(origin: .zero, size: Self.size), configuration: WKWebViewConfiguration())
         web.setValue(false, forKey: "drawsBackground")
+        web.pageZoom = Self.zoom
         web.navigationDelegate = context.coordinator
         if let folder = Self.pageFolder() {
             web.loadFileURL(folder.appendingPathComponent("index.html"), allowingReadAccessTo: folder)
@@ -75,7 +77,7 @@ private final class PlanetWebView: WKWebView {
     fileprivate func send(_ function: String, _ event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         let y = isFlipped ? p.y : bounds.height - p.y
-        evaluateJavaScript("\(function)(\(Double(p.x)), \(Double(y)))", completionHandler: nil)
+        evaluateJavaScript("\(function)(\(Double(p.x / pageZoom)), \(Double(y / pageZoom)))", completionHandler: nil)
     }
 
     private final class Tracker: NSResponder {
