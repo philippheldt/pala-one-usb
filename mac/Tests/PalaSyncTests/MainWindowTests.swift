@@ -116,7 +116,16 @@ final class MainWindowTests: XCTestCase {
         phone.use(folder)
         phone.link = "https://example.com/leseplanet.json"
         try await picture(PhoneView(phone: phone), model, "11-iphone")
-        try await picture(ArticleView(browser: ArticleBrowser()), model, "12-artikel")
+        let empty = Instapaper(defaults: defaults)
+        try await picture(ArticleView(browser: ArticleBrowser(), list: empty), model, "12-artikel")
+        defaults.set("https://example.com/rss", forKey: "instapaperLink")
+        let joined = Instapaper(defaults: defaults)
+        joined.entries = ["www.zeit.de/a", "www.theverge.com/b", "www.11freunde.de/c"].enumerated().map {
+            Instapaper.Entry(url: URL(string: "https://" + $1)!, title: "Beispielartikel \($0 + 1)")
+        }
+        joined.state.trouble["theverge.com/b"] = .locked
+        try await picture(ArticleView(browser: ArticleBrowser(), list: joined), model, "13-instapaper")
+        try await picture(ArticleStrip(list: joined), model, "14-hinweis")
     }
 
     private static let history = """

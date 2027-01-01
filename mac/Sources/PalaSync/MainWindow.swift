@@ -113,6 +113,7 @@ struct MainView: View {
         VStack(spacing: 0) {
             header
             line
+            ArticleStrip(list: model.instapaper)
             Group {
                 switch desk.area {
                 case .pala: PalaView(books: books)
@@ -215,6 +216,33 @@ struct MainView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
         .background(Color.white)
+    }
+}
+
+/// Says that articles of the list need the user. Otherwise there is nothing to see.
+struct ArticleStrip: View {
+    @EnvironmentObject var model: SyncModel
+    @ObservedObject var list: Instapaper
+
+    var body: some View {
+        if list.connected, !list.later, !model.isSyncing, !list.stuck.isEmpty {
+            let locked = list.stuck.filter { list.state.trouble[$0.id] == .locked }
+            let hosts = Set(locked.compactMap { $0.url.host?.replacingOccurrences(of: "www.", with: "") }).sorted()
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(list.stuck.count == 1 ? "1 Artikel fehlt noch" : "\(list.stuck.count) Artikel fehlen noch")
+                        .font(Look.font(13, .semibold))
+                    Text(hosts.isEmpty ? "Sie ließen sich nicht von selbst holen." : "Anmeldung nötig: " + hosts.joined(separator: ", "))
+                        .font(Look.font(11, .regular)).foregroundStyle(Look.quiet).lineLimit(1)
+                }
+                Spacer()
+                Button("Später") { list.later = true }
+                Button("Ansehen") { ArticleWindow.show(model: model) }.buttonStyle(LookButton(main: true))
+            }
+            .buttonStyle(LookButton())
+            .padding(.horizontal, 20).padding(.vertical, 9)
+            .background(Color(hex: 0xeef5f1))
+        }
     }
 }
 

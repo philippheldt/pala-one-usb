@@ -34,6 +34,7 @@ final class SyncModel: ObservableObject {
     let quoteStore = QuoteStore()
     let library = Library()
     let phone = PhoneWidget()
+    let instapaper = Instapaper()
 
     private enum Keys {
         static let folder = "sourceFolder"
@@ -222,7 +223,33 @@ final class SyncModel: ObservableObject {
         planetOnly = false
         logText = ""
         appendLog("=== Sync gestartet \(Self.timestamp()) – \(folder.path) ===")
-        run(command, arguments: ["--source", folder.path, "--events"])
+        withArticles(folder) { $0.run(command, arguments: ["--source", folder.path, "--events"]) }
+    }
+
+    /// Only the articles, without the Pala. Also those that didn't work before.
+    func fetchArticles() {
+        guard !isSyncing, let folder = sourceFolder else { return }
+        withArticles(folder, again: true) {
+            $0.isSyncing = false
+            $0.currentStep = ""
+            $0.progress = nil
+        }
+    }
+
+    /// Fetches new articles from Instapaper first. Whatever happens there, the books are synced.
+    private func withArticles(_ folder: URL, again: Bool = false, then next: @escaping (SyncModel) -> Void) {
+        guard instapaper.connected else { return next(self) }
+        isSyncing = true
+        currentStep = "Schaue nach neuen Artikeln"
+        progress = nil
+        Task { @MainActor in
+            let log = await instapaper.fetch(into: folder, again: again) { number, count in
+                currentStep = "Hole Artikel \(number) von \(count)"
+                progress = Double(number - 1) / Double(count)
+            }
+            log.forEach(appendLog)
+            next(self)
+        }
     }
 
     /// Reads just the planet and the list of books; nothing is synced or deleted.
