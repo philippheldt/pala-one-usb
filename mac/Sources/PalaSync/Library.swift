@@ -21,14 +21,6 @@ struct ReadBook: Equatable {
     var bytes: Int?
 
     var key: String { bookKey(name) }
-    var title: String { SyncModel.prettyName(name) }
-    var year: Int? { finished.flatMap { Int($0.prefix(4)) } }
-    var month: Int? { finished.flatMap { Int($0.dropFirst(5).prefix(2)) } }
-    /// Standard pages of 1800 characters.
-    var pages: Int { (bytes ?? 0) / 1800 }
-
-    var date: Date? { finished.flatMap { Self.iso.date(from: $0) } }
-    var dateText: String? { date.map { Self.german.string(from: $0) } }
 
     static let iso: DateFormatter = {
         let f = DateFormatter()
@@ -38,7 +30,7 @@ struct ReadBook: Equatable {
         return f
     }()
 
-    private static let german: DateFormatter = {
+    static let german: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
         f.dateFormat = "d. MMMM yyyy"
@@ -46,10 +38,42 @@ struct ReadBook: Equatable {
     }()
 }
 
+/// What the user entered, or an EPUB, Goodreads or the search for covers told. Wins over
+/// what follows from the file.
+struct BookInfo: Equatable {
+    var title: String?
+    /// Empty if the user removed the author: then it isn't filled in again.
+    var author: String?
+    var pages: Int?
+    var article: Bool?
+    var isbn: String?
+    /// Key of the book this one was merged into
+    var into: String?
+
+    init() {}
+
+    init(_ d: [String: Any]) {
+        title = d["title"] as? String
+        author = d["author"] as? String
+        pages = d["pages"] as? Int
+        article = d["article"] as? Bool
+        isbn = d["isbn"] as? String
+        into = d["into"] as? String
+    }
+}
+
+/// A book for which a cover or the author is missing.
+struct WantedBook: Equatable {
+    let key, title: String
+    var author: String?
+    var isbn: String?
+}
+
 /// The books that were read and the covers. Both are in the sync folder
 /// (.pala_history.json and .pala_covers), where the sync adds to them as well.
 final class Library: ObservableObject {
     @Published private(set) var read: [ReadBook] = []
+    @Published private(set) var info: [String: BookInfo] = [:]
     @Published private(set) var covers: [String: NSImage] = [:]
     @Published var errorMessage: String?
     @Published var searchCovers: Bool {
@@ -64,8 +88,7 @@ final class Library: ObservableObject {
     }
 
     private var loadedCovers: [String: Date] = [:]
-    /// key: title of the books that should have a cover
-    private var wanted: [String: String] = [:]
+    private var wanted: [WantedBook] = []
     private var searching = false
 
     private var historyFile: URL? { folder?.appendingPathComponent(".pala_history.json") }
@@ -77,13 +100,15 @@ final class Library: ObservableObject {
     }
 
     func reload() {
-        let entries = (loadHistory()?["books"] as? [[String: Any]]) ?? []
-        let list = entries.compactMap { e -> ReadBook? in
+        let history = loadHistory() ?? [:]
+        let list = (history["books"] as? [[String: Any]] ?? []).compactMap { e -> ReadBook? in
             guard let name = e["name"] as? String, e["hidden"] as? Bool != true else { return nil }
             return ReadBook(name: name, finished: e["finished"] as? String,
                             article: e["article"] as? Bool ?? false, bytes: e["bytes"] as? Int)
-        }.sorted { ($0.finished ?? "", $1.title) > ($1.finished ?? "", $0.title) }
+        }
         if list != read { read = list }
+        let details = (history["info"] as? [String: [String: Any]] ?? [:]).mapValues(BookInfo.init)
+        if details != info { info = details }
         loadCovers()
     }
 
@@ -96,45 +121,127 @@ final class Library: ObservableObject {
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
-    /// Changes one entry in the file as it is now, everything else in it stays.
-    private func change(_ name: String, _ edit: (inout [String: Any]) -> Void) {
+    /// Changes the file as it is now: entries by key, details by key. Everything else
+    /// in it stays.
+    @discardableResult
+    private func change(_ edit: (inout [[String: Any]], inout [String: [String: Any]]) -> Void) -> Bool {
         guard let file = historyFile, var history = loadHistory() else {
             errorMessage = "Die Leseliste konnte nicht gelesen werden und bleibt unverändert."
-            return
+            return false
         }
         var entries = history["books"] as? [[String: Any]] ?? []
-        if let i = entries.firstIndex(where: { bookKey($0["name"] as? String ?? "") == bookKey(name) }) {
-            edit(&entries[i])
-        } else {
-            var entry: [String: Any] = ["name": name]
-            edit(&entry)
-            entries.append(entry)
-        }
+        var details = history["info"] as? [String: [String: Any]] ?? [:]
+        edit(&entries, &details)
         history["books"] = entries
+        history["info"] = details.filter { !$0.value.isEmpty }
         do {
             try JSONSerialization.data(withJSONObject: history, options: [.prettyPrinted, .withoutEscapingSlashes])
                 .write(to: file, options: .atomic)
         } catch {
             errorMessage = "Speichern fehlgeschlagen: \(error.localizedDescription)"
+            return false
         }
         reload()
+        return true
     }
 
-    /// `book` tells size and kind if the book isn't on the list yet.
-    func setFinished(_ name: String, _ date: Date?, like book: ShelfBook? = nil) {
-        change(name) { entry in
-            entry["finished"] = date.map { ReadBook.iso.string(from: $0) as Any } ?? NSNull()
-            entry["hidden"] = nil
-            if let book, entry["article"] == nil {
-                entry["article"] = book.article
-                entry["bytes"] = book.bytes
+    private static func index(_ key: String, _ entries: [[String: Any]]) -> Int? {
+        entries.firstIndex { bookKey($0["name"] as? String ?? "") == key }
+    }
+
+    /// What can be changed by hand. nil means: as it follows from the file.
+    struct Edit {
+        var title: String?
+        var author: String
+        var pages: Int?
+        var article: Bool
+        var read: Bool
+        /// nil if unknown
+        var finished: Date?
+    }
+
+    /// `names`: the book and those merged into it. Their entries get the same date, so
+    /// that the earlier one of another copy doesn't come back.
+    func save(_ edit: Edit, key: String, names: [String], bytes: Int?) {
+        change { entries, details in
+            var d = details[key] ?? [:]
+            d["title"] = edit.title
+            d["author"] = edit.author
+            d["pages"] = edit.pages
+            d["article"] = edit.article
+            details[key] = d
+            let date: Any = edit.finished.map { ReadBook.iso.string(from: $0) as Any } ?? NSNull()
+            for (n, name) in names.enumerated() {
+                if let i = Self.index(bookKey(name), entries) {
+                    // Hidden instead of deleted, or the sync would add it again
+                    entries[i]["hidden"] = edit.read ? nil : true
+                    if edit.read { entries[i]["finished"] = date }
+                } else if edit.read && n == 0 {
+                    entries.append(["name": name, "finished": date, "article": edit.article, "bytes": bytes as Any? ?? NSNull()])
+                }
             }
         }
     }
 
-    /// Takes the book off the list. The entry stays, or the sync would add it again.
-    func remove(_ name: String) {
-        change(name) { $0["hidden"] = true }
+    /// Both are shown as one book from now on. The files with the quotes stay as they are.
+    func merge(_ key: String, into target: String) {
+        guard key != target else { return }
+        change { _, details in
+            details[key, default: [:]]["into"] = target
+            details[target]?["into"] = nil
+        }
+    }
+
+    func separate(_ key: String) {
+        change { _, details in details[key]?["into"] = nil }
+    }
+
+    /// The book that is shown for this one.
+    func root(_ key: String) -> String {
+        var k = key
+        for _ in 0..<20 {
+            guard let next = info[k]?.into, next != key else { break }
+            k = next
+        }
+        return k
+    }
+
+    /// Adds the books that were read. What is known already is only completed.
+    /// Returns the number of new ones, nil if nothing could be saved.
+    func importBooks(_ books: [GoodreadsBook]) -> Int? {
+        var added = 0
+        let saved = change { entries, details in
+            for book in books {
+                let (key, name) = Self.place(book, entries, details)
+                var d = details[key] ?? [:]
+                if let i = Self.index(key, entries) {
+                    if entries[i]["finished"] as? String == nil, let date = book.finished { entries[i]["finished"] = date }
+                } else {
+                    entries.append(["name": name, "finished": book.finished as Any? ?? NSNull(), "article": false, "bytes": NSNull()])
+                    d["title"] = d["title"] ?? book.title
+                    added += 1
+                }
+                d["author"] = d["author"] ?? book.author
+                d["pages"] = d["pages"] ?? book.pages
+                d["isbn"] = d["isbn"] ?? book.isbn
+                details[key] = d
+            }
+        }
+        return saved ? added : nil
+    }
+
+    /// Same title but another author: another book.
+    private static func place(_ book: GoodreadsBook, _ entries: [[String: Any]], _ details: [String: [String: Any]]) -> (String, String) {
+        func free(_ key: String) -> Bool {
+            guard !key.isEmpty else { return false }
+            let author = details[key]?["author"] as? String ?? ""
+            return author.isEmpty || CoverSearch.sameAuthor(author, [book.author])
+        }
+        let title = book.title.replacingOccurrences(of: "/", with: " ")
+        for name in [title, title + " " + book.author.replacingOccurrences(of: "/", with: " ")] where free(bookKey(name)) {
+            return (bookKey(name), name)
+        }
+        return ("goodreads" + book.id, "goodreads" + book.id)
     }
 
     // MARK: Covers
@@ -143,18 +250,29 @@ final class Library: ObservableObject {
         guard let coverFolder else { return }
         let files = (try? FileManager.default.contentsOfDirectory(
             at: coverFolder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        var found = Set<String>()
+        var found = Set<String>(), new: [(String, URL)] = []
         for file in files where ["jpg", "png"].contains(file.pathExtension) {
             let key = file.deletingPathExtension().lastPathComponent
             let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             found.insert(key)
-            guard loadedCovers[key] != changed, let image = Self.small(file) else { continue }
+            guard loadedCovers[key] != changed else { continue }
             loadedCovers[key] = changed
-            covers[key] = image
+            new.append((key, file))
         }
-        for key in covers.keys where !found.contains(key) {
+        for key in Array(covers.keys) where !found.contains(key) {
             covers[key] = nil
             loadedCovers[key] = nil
+        }
+        if new.count < 20 {
+            for (key, file) in new { covers[key] = Self.small(file) }
+        } else {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let images = new.compactMap { key, file in Self.small(file).map { (key, $0) } }
+                DispatchQueue.main.async {
+                    guard let self, self.coverFolder == coverFolder else { return }
+                    self.covers.merge(images) { _, newer in newer }
+                }
+            }
         }
     }
 
@@ -163,7 +281,7 @@ final class Library: ObservableObject {
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 480
+                kCGImageSourceThumbnailMaxPixelSize: 260
               ] as CFDictionary) else { return nil }
         return NSImage(cgImage: image, size: .zero)
     }
@@ -183,32 +301,30 @@ final class Library: ObservableObject {
         }
     }
 
-    func chooseCover(_ name: String) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.prompt = "Als Titelbild"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+    func setCover(_ data: Data, for key: String) {
         do {
-            guard let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
-                  let jpeg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+            guard let image = NSBitmapImageRep(data: data),
+                  let jpeg = image.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
             else { throw CocoaError(.fileReadCorruptFile) }
-            try store(jpeg, for: bookKey(name))
+            try store(jpeg, for: key)
         } catch {
             errorMessage = "Das Bild konnte nicht übernommen werden."
         }
     }
 
     /// The drawn cover again. An empty file keeps the search from bringing the picture back.
-    func removeCover(_ name: String) {
-        let key = bookKey(name)
+    func removeCover(_ key: String) {
         deleteCoverFiles(key)
-        if let coverFolder { try? Data().write(to: coverFolder.appendingPathComponent("\(key).none")) }
+        if let coverFolder {
+            try? FileManager.default.createDirectory(at: coverFolder, withIntermediateDirectories: true)
+            try? Data().write(to: coverFolder.appendingPathComponent("\(key).none"))
+        }
         loadCovers()
     }
 
-    /// Looks for covers of these books that have none. Articles don't belong here.
-    func wantCovers(_ names: [String]) {
-        for name in names { wanted[bookKey(name)] = SyncModel.prettyName(name) }
+    /// Looks for what these books lack: cover or author. Articles don't belong here.
+    func want(_ books: [WantedBook]) {
+        wanted = books
         findCovers()
     }
 
@@ -216,13 +332,20 @@ final class Library: ObservableObject {
         guard searchCovers, !searching, let folder, let coverFolder else { return }
         searching = true
         Task { @MainActor [weak self] in
-            while let self, self.searchCovers, self.folder == folder, let (key, title) = self.nextWanted(coverFolder) {
-                self.wanted[key] = nil
+            while let self, self.searchCovers, self.folder == folder, let book = self.nextWanted(coverFolder) {
+                self.wanted.removeAll { $0.key == book.key }
                 do {
-                    if let data = try await CoverSearch.find(title) {
-                        if self.folder == folder { try self.store(data, for: key) }
-                    } else {
-                        self.searched(key)
+                    let found = try await CoverSearch.find(book)
+                    self.searched(book.key)
+                    if self.folder == folder {
+                        if let cover = found?.cover, self.covers[book.key] == nil, !self.coverRefused(book.key, coverFolder) {
+                            try self.store(cover, for: book.key)
+                        }
+                        if let author = found?.author, self.info[book.key]?.author == nil {
+                            self.change { _, details in
+                                if details[book.key]?["author"] == nil { details[book.key, default: [:]]["author"] = author }
+                            }
+                        }
                     }
                 } catch {
                     // No internet or the like: again when the app is opened the next time
@@ -233,16 +356,20 @@ final class Library: ObservableObject {
         }
     }
 
-    private func nextWanted(_ coverFolder: URL) -> (String, String)? {
-        let tried = UserDefaults.standard.dictionary(forKey: "coversSearched") as? [String: Date] ?? [:]
-        return wanted.first { key, _ in
-            !key.isEmpty && covers[key] == nil
-                && (tried[key].map { Date().timeIntervalSince($0) > 30 * 86400 } ?? true)
-                && !FileManager.default.fileExists(atPath: coverFolder.appendingPathComponent("\(key).none").path)
-        }.map { ($0.key, $0.value) }
+    private func coverRefused(_ key: String, _ coverFolder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: coverFolder.appendingPathComponent("\(key).none").path)
     }
 
-    /// Nothing found: not again for a month.
+    private func nextWanted(_ coverFolder: URL) -> WantedBook? {
+        let tried = UserDefaults.standard.dictionary(forKey: "coversSearched") as? [String: Date] ?? [:]
+        return wanted.first { book in
+            !book.key.isEmpty
+                && (tried[book.key].map { Date().timeIntervalSince($0) > 30 * 86400 } ?? true)
+                && ((covers[book.key] == nil && !coverRefused(book.key, coverFolder)) || info[book.key]?.author == nil)
+        }
+    }
+
+    /// Not again for a month, whatever was found.
     private func searched(_ key: String) {
         var tried = UserDefaults.standard.dictionary(forKey: "coversSearched") as? [String: Date] ?? [:]
         tried[key] = Date()
@@ -250,28 +377,68 @@ final class Library: ObservableObject {
     }
 }
 
-/// Looks for the cover of a book by its title: in the German Apple Books store, then
-/// at Open Library. Only the title is sent. A wrong cover is worse than none, so the
-/// title has to be the same.
+/// Looks for the cover and the author of a book: in the German Apple Books store, then
+/// at Open Library. Only title, author and ISBN are sent. A wrong cover is worse than
+/// none, so the title has to be the same.
 enum CoverSearch {
-    static func find(_ title: String) async throws -> Data? {
+    struct Found { var cover: Data?; var author: String? }
+
+    /// One edition to choose from
+    struct Edition: Identifiable {
+        let title, author, small, large: String
+        var id: String { large }
+    }
+
+    static func find(_ book: WantedBook) async throws -> Found? {
+        var result = Found()
+        if let isbn = book.isbn, !isbn.isEmpty {
+            result.cover = try? await picture("https://covers.openlibrary.org/b/isbn/\(isbn)-L.jpg?default=false")
+            if result.cover != nil && book.author != nil { return result }
+        }
+        for source in [apple, openLibrary] {
+            for e in try await source(book.title) where matches(book.title, e.title, [e.author]) {
+                if let author = book.author, !author.isEmpty, !sameAuthor(author, [e.author]) { continue }
+                if result.author == nil, !e.author.isEmpty { result.author = e.author }
+                if result.cover == nil { result.cover = try? await picture(e.large) }
+                if result.cover != nil { return result }
+            }
+        }
+        return result.author == nil && result.cover == nil ? nil : result
+    }
+
+    /// Everything that is found, for choosing by hand.
+    static func editions(_ text: String) async -> [Edition] {
+        async let a = try? apple(text)
+        async let o = try? openLibrary(text)
+        let all = (await a ?? []).prefix(8) + (await o ?? []).prefix(8)
+        var seen = Set<String>()
+        return all.filter { seen.insert($0.large).inserted }
+    }
+
+    private static func apple(_ text: String) async throws -> [Edition] {
         var url = URLComponents(string: "https://itunes.apple.com/search")!
-        url.queryItems = [.init(name: "term", value: title), .init(name: "media", value: "ebook"),
+        url.queryItems = [.init(name: "term", value: text), .init(name: "media", value: "ebook"),
                           .init(name: "country", value: "de"), .init(name: "limit", value: "15")]
-        let apple = try await json(url.url!)["results"] as? [[String: Any]] ?? []
-        for book in apple where matches(title, book["trackName"] as? String, [book["artistName"] as? String ?? ""]) {
-            if let small = book["artworkUrl100"] as? String,
-               let data = try await picture(small.replacingOccurrences(of: "100x100", with: "600x600")) { return data }
+        let books = try await json(url.url!)["results"] as? [[String: Any]] ?? []
+        return books.compactMap { b in
+            guard let title = b["trackName"] as? String, let art = b["artworkUrl100"] as? String else { return nil }
+            return Edition(title: title, author: b["artistName"] as? String ?? "",
+                           small: art.replacingOccurrences(of: "100x100", with: "200x200"),
+                           large: art.replacingOccurrences(of: "100x100", with: "600x600"))
         }
-        url = URLComponents(string: "https://openlibrary.org/search.json")!
-        url.queryItems = [.init(name: "q", value: title), .init(name: "limit", value: "15"),
+    }
+
+    private static func openLibrary(_ text: String) async throws -> [Edition] {
+        var url = URLComponents(string: "https://openlibrary.org/search.json")!
+        url.queryItems = [.init(name: "q", value: text), .init(name: "limit", value: "15"),
                           .init(name: "fields", value: "title,author_name,cover_i")]
-        let open = try await json(url.url!)["docs"] as? [[String: Any]] ?? []
-        for book in open where matches(title, book["title"] as? String, book["author_name"] as? [String] ?? []) {
-            if let id = book["cover_i"] as? Int,
-               let data = try await picture("https://covers.openlibrary.org/b/id/\(id)-L.jpg") { return data }
+        let books = try await json(url.url!)["docs"] as? [[String: Any]] ?? []
+        return books.compactMap { b in
+            guard let title = b["title"] as? String, let id = b["cover_i"] as? Int else { return nil }
+            return Edition(title: title, author: (b["author_name"] as? [String])?.first ?? "",
+                           small: "https://covers.openlibrary.org/b/id/\(id)-M.jpg",
+                           large: "https://covers.openlibrary.org/b/id/\(id)-L.jpg")
         }
-        return nil
     }
 
     /// The file name may have the author before or after the title, or lack the subtitle.
@@ -284,7 +451,13 @@ enum CoverSearch {
         return titles.contains { t in authors.map(plain).contains { !$0.isEmpty && (query == $0 + t || query == t + $0) } }
     }
 
-    private static func plain(_ s: String) -> String {
+    /// By the last name: "J. R. R. Tolkien" and "John Ronald Reuel Tolkien"
+    static func sameAuthor(_ a: String, _ others: [String]) -> Bool {
+        guard let last = a.split(separator: " ").last.map({ plain(String($0)) }), !last.isEmpty else { return true }
+        return others.contains { plain($0).contains(last) }
+    }
+
+    static func plain(_ s: String) -> String {
         s.replacingOccurrences(of: "ß", with: "ss")
             .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "de_DE"))
             .filter { $0.isLetter || $0.isNumber }
@@ -301,7 +474,7 @@ enum CoverSearch {
     }
 
     /// nil for the tiny placeholder that stands for a missing picture
-    private static func picture(_ url: String) async throws -> Data? {
+    static func picture(_ url: String) async throws -> Data? {
         guard let url = URL(string: url), url.scheme == "https" else { return nil }
         let data = try await get(url)
         guard let image = NSImage(data: data), image.size.width > 60 else { return nil }
