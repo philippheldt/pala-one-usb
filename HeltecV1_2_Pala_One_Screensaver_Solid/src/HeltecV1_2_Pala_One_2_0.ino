@@ -79,6 +79,10 @@ static const uint32_t PLANET_DECAY_DAYS[PLANET_MAX_DAMAGE] = {3, 6, 10};   // wi
 static const int PLANET_REPAIR_PAGES = 8;       // pages to read per damage level
 static const int PLANET_UNITS_PER_SITE = 9;     // 5 building stages, 3 trees, 1 bush
 static const int PLANET_TOP = 70;               // highest point of the horizon
+static const int PLAN_DAYS = 366;
+static const int PLAN_MAX_OWED = 7;             // after a long break, a week of reading repairs everything
+static const int PLAN_FIND_EVERY = 7;           // every so many ticked days bring a find
+static const uint32_t PLAN_INDEX_MAGIC = 0x31594450UL;   // "PDY1"
 
 static const int FULL_REFRESH_EVERY_N_PAGES = 100;
 static const int MENU_FULL_REFRESH_EVERY = 60;
@@ -120,7 +124,8 @@ enum Mode {
   MODE_STATS,
   MODE_PIG,
   MODE_PLANET,
-  MODE_BUILD
+  MODE_BUILD,
+  MODE_PLAN
 };
 
 enum ReaderLongPressAction {
@@ -147,6 +152,7 @@ struct BookInfo {
   char path[256];   // a cut off path can't be opened or deleted
   size_t size;
   char folder[64];
+  bool plan;        // reading plan, always on top
 };
 
 struct LayoutMetrics {
@@ -204,6 +210,10 @@ struct ReaderState {
 
   uint32_t lastSaveMs = 0;
   int lastSavedPage = -1;
+
+  // Only for a reading plan: the open day ends here, its headings end there
+  uint32_t endOffset = 0;
+  uint32_t boldUntil = 0;
 };
 
 struct BookmarkUiState {
@@ -295,14 +305,14 @@ struct PlanetSite {
   uint8_t green[4] = {PLANET_OPEN, PLANET_OPEN, PLANET_OPEN, PLANET_OPEN};
   char title[40] = "";
   uint8_t damage = 0;                // 0 = fine ... PLANET_MAX_DAMAGE = ruin
-  uint8_t repair = 0;                // pages read towards the next repair step
+  uint8_t repair = 0;                // pages read towards the next repair step; plan: days still missing
   uint8_t repaired = 0;              // a repair step still has to be shown
   uint8_t reserved = 0;
   // Since V3
   uint16_t sizeKb = 0;
   uint8_t finds[4] = {0, 0, 0, 0};   // number + 1
   uint8_t built = 0;                 // units reached so far; a ruin stays at this point
-  uint8_t reserved2 = 0;
+  uint8_t plan = 0;                  // belongs to a reading plan: grows and decays with its days
 };
 static const size_t PLANET_SITE_V2_SIZE = offsetof(PlanetSite, sizeKb);
 
@@ -346,6 +356,42 @@ struct BuildState {
   bool atEnd = false;                // the book was just finished
   bool find = false;                 // showing a find
   bool globe = false;                // showing the whole planet after finishing a book
+  bool plan = false;                 // the site of a reading plan ...
+  bool toPlan = false;               // ... and afterwards back to its list
+  int ticked = 0;                    // day of the year + 1 that was just ticked off
+  bool healed = false;
+  bool grown = false;
+};
+
+// Reading plan: what is saved about it. Days are days of its year, from 0.
+struct PlanFile {
+  uint32_t magic = 0x314E4C50UL;     // "PLN1"
+  uint32_t firstDay = 0;             // January 1, in days since 1970
+  uint32_t start = 0;                // opened for the first time; earlier days don't count as missed
+  uint32_t seen = 0;                 // up to this day the missed ones are counted
+  uint8_t have[46] = {0};            // one bit per day of the plan
+  uint8_t done[46] = {0};            // ticked off
+  uint8_t owed = 0;                  // ticks until the building is intact again
+  uint8_t reserved[3] = {0, 0, 0};
+};
+
+enum PlanView : uint8_t { PLAN_DUE, PLAN_MONTHS, PLAN_MONTH, PLAN_END };
+
+// The open reading plan
+struct PlanState {
+  String bookKey;
+  int year = 0;
+  int count = 0;
+  uint16_t days[PLAN_DAYS];
+  uint32_t offsets[PLAN_DAYS];
+  PlanFile file;
+  int day = 0;                       // the open one, as a position in days[]
+  bool reading = false;              // it was left with a text open
+  PlanView view = PLAN_DUE;
+  int month = 0;
+  int rows[32];
+  int rowCount = 0;
+  int row = 0;
 };
 
 struct UploadState {
@@ -489,6 +535,8 @@ bool g_planetZoom = false;   // looking at the building sites
 String g_planetNote;         // what's new, for one page in the status bar of the reader
 RTC_DATA_ATTR uint32_t g_noteBuild = 0;   // last building news and number of finds noted there
 RTC_DATA_ATTR uint32_t g_noteFinds = 0;
+PlanState g_plan;
+RTC_DATA_ATTR int64_t g_clockOffset = 0;  // from time() to the local date and time; 0 = not known
 uint8_t g_planetInk = 1;     // 0 = drawing on a night sky
 String g_planetNews;
 UploadState g_upload;
@@ -603,6 +651,26 @@ static bool planetCanExclude();
 extern String g_planetNote;
 static bool planetCounts(const String& bookKey, uint32_t size);
 static void finishBookDialog();
+static int planYear(const String& path);
+static bool planActive();
+static bool openPlan();
+static bool planDone(int i);
+static String planShortDate(int i);
+static String planFilePath(const String& bookKey);
+static int planPermilleForBook(const String& path);
+static bool planOpenToday(const String& path);
+static bool decayPlanSites();
+static uint32_t planSecondsToDecay(const PlanetSite& site);
+static String planOwedText(const PlanetSite& site);
+static void setPlanClock(int64_t localSeconds);
+static uint32_t planToday();
+static void drawPlanBox(int x, int y, int size, bool done);
+static void drawPlanSite();
+static void planShowList(PlanView view);
+static void planShowEnd();
+static void planShowSite(bool fromReader, int ticked = 0, bool healed = false, bool grown = false);
+static void planBack();
+static void handleModePlan();
 static void drawBuild();
 static void handleModeBuild();
 static void buildLater();
@@ -825,7 +893,8 @@ static void appendPageToQuotesLog() {
   }
 
   String bookName = lastPathComponent(g_reader.currentBookPath);
-  int currentPage = g_reader.pageIndex + 1;
+  // Pages of a reading plan start anew every day, but the notes need different numbers
+  int currentPage = g_reader.pageIndex + 1 + (planActive() ? g_plan.days[g_plan.day] * 100 + 100 : 0);
 
   uint32_t startOff = g_reader.lastPageStartOffset;
   String pageContent = "";
@@ -947,6 +1016,8 @@ static void clearCurrentBookState() {
   g_reader.pageTurnsSinceFull = 0;
   g_reader.lastSaveMs = 0;
   g_reader.lastSavedPage = -1;
+  g_reader.endOffset = 0;
+  g_reader.boldUntil = 0;
 }
 
 static void resetPreviewState() {
@@ -1266,6 +1337,7 @@ static int savedPageForBookPath(const String& path) {
 
 // Reading position of a book in 1/1000, -1 if it isn't known.
 static int savedPermilleForBook(const String& path) {
+  if (planYear(path) != 0 && FS.exists(planFilePath(prefKeyForBook(path)))) return planPermilleForBook(path);
   const int page = savedPageForBookPath(path);
   if (page == 0) return 0;
   File f = FS.open("/pc_" + prefKeyForBook(path) + ".bin", "r");
@@ -1340,7 +1412,7 @@ static bool loadPageOffsetCacheForBook(const String& path, size_t expectedSize) 
 }
 
 static void savePageOffsetCacheForBook(const String& path, size_t fileSize) {
-  if (g_reader.knownPages <= 1) return;
+  if (g_reader.knownPages <= 1 || planActive()) return;   // a plan only knows the pages of one day
 
   String cachePath = pageCachePathForBook(path);
   File f = FS.open(cachePath, "w");
@@ -1423,6 +1495,8 @@ static void deleteBookMetadata(const String& path) {
   prefs.remove((key + "_p").c_str());
   prefs.remove((key + "_s").c_str());
   prefs.remove((key + "_n").c_str());
+  prefs.remove((key + "_d").c_str());
+  if (FS.exists(planFilePath(key))) FS.remove(planFilePath(key));
   if (prefs.getString("stats_last", "") == path) prefs.remove("stats_last");
   prefs.remove(bmKeyFor(key).c_str());
   String cachePath = pageCachePathForBook(path);
@@ -1456,6 +1530,12 @@ static void migrateBookMetadata(const String& oldPath, const String& newPath) {
     prefs.putInt((newKey + "_n").c_str(), 1);
     prefs.remove((oldKey + "_n").c_str());
   }
+  const int planDay = prefs.getInt((oldKey + "_d").c_str(), 0);
+  if (planDay != 0) {
+    prefs.putInt((newKey + "_d").c_str(), planDay);
+    prefs.remove((oldKey + "_d").c_str());
+  }
+  if (FS.exists(planFilePath(oldKey))) FS.rename(planFilePath(oldKey), planFilePath(newKey));
   renamePlanetSite(oldKey, newKey, bookDisplayName(newPath));
   if (prefs.getString("stats_last", "") == oldPath) prefs.putString("stats_last", newPath);
 
@@ -1527,6 +1607,7 @@ static void sortFolders() {
 
 // Books first, then articles, both by name.
 static bool bookComesBefore(const BookInfo& a, const BookInfo& b) {
+  if (a.plan != b.plan) return a.plan;
   const bool articleA = a.size < PLANET_MIN_BOOK_BYTES, articleB = b.size < PLANET_MIN_BOOK_BYTES;
   return articleA != articleB ? articleB : strcmp(a.name, b.name) < 0;
 }
@@ -1570,6 +1651,7 @@ static void scanBooksRecursive(const String& absDir, const String& relDir) {
       strncpy(b.name, pretty.c_str(), 79);
       b.name[79] = '\0';
       b.size = f.size();
+      b.plan = planYear(absPath) != 0;
       g_library.bookCount++;
     }
 
@@ -2318,14 +2400,20 @@ static uint32_t readPageFromFile(File& f, uint32_t startPos, bool draw, String* 
 
   uint32_t lineStartPos = startPos;
   uint32_t tokenStartPos = startPos;
+  // A day of a reading plan ends before the file does
+  const bool isDay = &f == &g_reader.file && g_reader.endOffset > 0;
+  const uint32_t limit = isDay ? g_reader.endOffset : 0xFFFFFFFFUL;
 
   auto flushLine = [&](const String& toPrint) {
     String printable = toPrint;
     trimTrailingSpaces(printable);
 
     if (draw) {
+      const bool heading = isDay && lineStartPos < g_reader.boldUntil;
+      if (heading) u8g2.setFont(BOLD_FONT);
       u8g2.setCursor(MARGIN_X, cursorY);
       u8g2.print(printable.c_str());
+      if (heading) u8g2.setFont(MAIN_FONT);
       cursorY += m.lineH;
     }
     if (outText) {
@@ -2341,6 +2429,7 @@ static uint32_t readPageFromFile(File& f, uint32_t startPos, bool draw, String* 
     if (off <= startPos) off = startPos + 1;
     size_t sz = f.size();
     if (sz > 0 && off > sz) off = sz;
+    if (off > limit) off = limit;
     return off;
   };
 
@@ -2410,6 +2499,7 @@ static uint32_t readPageFromFile(File& f, uint32_t startPos, bool draw, String* 
 
   while (f.available() && linesUsed < m.maxLines) {
     uint32_t charPos = f.position();
+    if (charPos >= limit) break;
     char c = (char)f.read();
     if (c == '\r') continue;
 
@@ -2492,10 +2582,11 @@ static uint32_t pageOffsetForPage(File& f, const String& path, int page) {
 // lines never produce an empty extra page.
 static bool onlyWhitespaceFrom(File& f, uint32_t off) {
   size_t sz = f.size();
+  if (&f == &g_reader.file && g_reader.endOffset > 0) sz = g_reader.endOffset;
   if (off >= sz) return true;
   if (sz - off > 512) return false;
   f.seek(off);
-  while (f.available()) {
+  while (f.available() && off++ < sz) {
     int c = f.read();
     if (c != ' ' && c != '\n' && c != '\r' && c != '\t') return false;
   }
@@ -2516,7 +2607,7 @@ static void ensureOffsetsUpTo(int targetPage) {
       break;
     }
     g_reader.pageOffsets[g_reader.knownPages] = next;
-    storeOffsetCache(g_reader.currentBookPath, g_reader.knownPages, next);
+    if (!planActive()) storeOffsetCache(g_reader.currentBookPath, g_reader.knownPages, next);
     g_reader.knownPages++;
     addedOffsets = true;
   }
@@ -2549,6 +2640,13 @@ static bool openBookByIndex(int idx) {
   g_reader.knownPages = 1;
   g_reader.pageOffsets[0] = 0;
   g_reader.eofReached = false;
+  g_reader.endOffset = 0;
+  g_reader.boldUntil = 0;
+  g_reader.pageTurnsSinceFull = 0;
+  if (openPlan()) {
+    syncWakeState(true);
+    return true;
+  }
   loadPageOffsetCacheForBook(path, g_reader.file.size());
   if (!loadChaptersForBook(path, g_reader.file.size())) {
     buildChaptersForBook();
@@ -2569,6 +2667,10 @@ static bool openBookByIndex(int idx) {
 
 static void drawStatusBar(uint32_t startOffset, uint32_t endOffset) {
   size_t total = g_reader.file.size();
+  // For a reading plan everything here is about the open day
+  const bool plan = planActive();
+  const uint32_t from = plan ? g_plan.offsets[g_plan.day] : 0;
+  if (plan) total = g_reader.endOffset - from;
   if (total == 0) total = 1;
 
   int pageTextW = 0;
@@ -2577,7 +2679,8 @@ static void drawStatusBar(uint32_t startOffset, uint32_t endOffset) {
   if (SHOW_PAGE_NUMBER) {
     u8g2.setFont(PAGE_FONT);
     char buf[20];
-    snprintf(buf, sizeof(buf), "%d%%", pct);
+    if (plan) snprintf(buf, sizeof(buf), "%s", planShortDate(g_plan.day).c_str());
+    else snprintf(buf, sizeof(buf), "%d%%", pct);
     pageTextW = u8g2.getUTF8Width(buf);
     u8g2.setCursor(SCREEN_W - MARGIN_X - pageTextW, SCREEN_H - 1);
     u8g2.print(buf);
@@ -2609,6 +2712,11 @@ static void drawStatusBar(uint32_t startOffset, uint32_t endOffset) {
       x0 += 11;
       w -= 11;
     }
+    if (plan) {
+      drawPlanBox(x0, SCREEN_H - 8, 7, planDone(g_plan.day));
+      x0 += 11;
+      w -= 11;
+    }
     if (pageHasQuote(startOffset, endOffset)) {
       // Quotation marks: this page was saved
       for (int i = 0; i < 2; i++, x0 += 4) {
@@ -2621,7 +2729,7 @@ static void drawStatusBar(uint32_t startOffset, uint32_t endOffset) {
     }
     int yTop = SCREEN_H - 7;
     int barH = 4;
-    int filled = (int)((startOffset * (uint32_t)w) / (uint32_t)total);
+    int filled = (int)(((startOffset - from) * (uint64_t)w) / (uint32_t)total);
     if (filled < 0) filled = 0;
     if (filled > w) filled = w;
 
@@ -3218,12 +3326,27 @@ static const uint8_t articleIconBitmap[] PROGMEM = {
   0xfe, 0x01,
 };
 
-static void drawBookIcon(int x, int yBaseline, int ascent, int lineH, bool article) {
+// Two rows in the middle are the same as their neighbours, see drawBookIcon()
+static const uint8_t bibleIconBitmap[] PROGMEM = {
+  0xfe, 0x03,
+  0xff, 0x07,
+  0xdf, 0x07,
+  0xdf, 0x07,
+  0x07, 0x07,
+  0xdf, 0x07,
+  0xdf, 0x07,
+  0xdf, 0x07,
+  0xff, 0x07,
+  0x03, 0x00,
+  0xff, 0x07,
+  0xfe, 0x07,
+};
+
+static void drawBookIcon(int x, int yBaseline, int ascent, int lineH, const uint8_t* icon) {
   int yTop = yBaseline - ascent;
   if (yTop < 0) yTop = 0;
   int yB = yBaseline + 2;
   gfx.fillRect(0, yTop - 1, (uint16_t)(x + BOOK_ICON_W + 2), yB - (yTop - 1), 0);
-  const uint8_t* icon = article ? articleIconBitmap : bookIconBitmap;
   if (lineH > 12) {
     gfx.drawXBitmap(x, yTop, icon, BOOK_ICON_W, 12, 1);
   } else {
@@ -3299,8 +3422,17 @@ static void drawLibrary() {
     drawMenuBulletRow(y, label, isSelected, isSelected, g_library.entryDepths[idx], isSystem, scrollOffset, libraryTextLeadIn(idx));
 
     if (g_library.entryTypes[idx] == LIB_ENTRY_BOOK) {
+      const BookInfo& book = g_library.books[g_library.entryRefs[idx]];
       drawBookIcon(UI_LIST_LEFT + (g_library.entryDepths[idx] * UI_DEPTH_INDENT), y, ascent, lineH,
-                   g_library.books[g_library.entryRefs[idx]].size < PLANET_MIN_BOOK_BYTES);
+                   book.plan ? bibleIconBitmap : book.size < PLANET_MIN_BOOK_BYTES ? articleIconBitmap : bookIconBitmap);
+      if (book.plan && planOpenToday(String(book.path))) {
+        u8g2.setFont(u8g2_font_helvR08_te);
+        const int w = u8g2.getUTF8Width("offen");
+        gfx.fillRect(SCREEN_W - w - 8, y - ascent, w + 8, ascent + 3, 0);
+        u8g2.setCursor(SCREEN_W - w - 3, y);
+        u8g2.print("offen");
+        u8g2.setFont(MAIN_FONT);
+      }
     }
 
     y += lineH;
@@ -5119,6 +5251,21 @@ static void pollSerialUpload() {
           }
           break;
         }
+        // PALA:DATE:<local date and time in seconds since 1970>, for the reading plan
+        if (line.startsWith("PALA:DATE:")) {
+          const int64_t seconds = strtoll(line.substring(10).c_str(), nullptr, 10);
+          if (seconds > 1735689600LL && seconds < 4102444800LL) {
+            const uint32_t before = planToday();
+            setPlanClock(seconds);
+            Serial.println("PALA:OKDATE");
+            Serial.flush();
+            if (before != planToday()) redrawLibraryIfVisible();
+          } else {
+            Serial.println("PALA:ERR:Bad date");
+            Serial.flush();
+          }
+          break;
+        }
         if (line.equalsIgnoreCase("PALA:INFO")) {
           updateBatteryCached(true);
           Serial.print("PALA:INFO:firmware=");
@@ -5138,6 +5285,7 @@ static void pollSerialUpload() {
           Serial.print(";total=");
           Serial.print((uint64_t)fsTotalBytesSafe());
           Serial.print(";replace=1");     // knows PALA:SIZES and PALA:REP
+          Serial.print(";plan=1");        // knows reading plans and PALA:DATE
           Serial.print(";fast=");         // knows PALA:BAUD
           Serial.println(SERUP_FAST_BAUD);
           Serial.flush();
@@ -5507,7 +5655,7 @@ static void goToSleep() {
 
   delay(50);
 
-  bool wasReading = (mode == MODE_READER || mode == MODE_BM_PREVIEW || (mode == MODE_BUILD && g_build.inReader)) && g_reader.currentBookPath.length() > 0;
+  bool wasReading = (mode == MODE_READER || mode == MODE_BM_PREVIEW || mode == MODE_PLAN || (mode == MODE_BUILD && g_build.inReader)) && g_reader.currentBookPath.length() > 0;
   syncWakeState(wasReading);
   savePig();
   if (mode == MODE_PIG && g_pig.phase == PIG_PLAY) prefs.putInt("wake_mode", 3);
@@ -5617,10 +5765,14 @@ void setup() {
         if (strcmp(g_library.books[i].path, wp.c_str()) == 0) {
           if (openBookByIndex(i)) {
             resetPreviewState();
-            mode = MODE_READER;
             resetInputFrontend();
-            g_reader.pageTurnsSinceFull = FULL_REFRESH_EVERY_N_PAGES;
-            renderCurrentPage();
+            if (planActive() && !g_plan.reading) {
+              planShowList(PLAN_DUE);
+            } else {
+              mode = MODE_READER;
+              g_reader.pageTurnsSinceFull = FULL_REFRESH_EVERY_N_PAGES;
+              renderCurrentPage();
+            }
             restored = true;
           }
           break;
@@ -5867,8 +6019,12 @@ static void handleModeLibrary() {
   if (entryType == LIB_ENTRY_BOOK) {
     if (openBookByIndex(entryRef)) {
       resetPreviewState();
-      mode = MODE_READER;
-      renderCurrentPage();
+      if (planActive()) {
+        planShowList(PLAN_DUE);
+      } else {
+        mode = MODE_READER;
+        renderCurrentPage();
+      }
     } else {
       drawCenter("Open failed", "Try upload again");
       delay(600);
@@ -6470,6 +6626,7 @@ static void renamePlanetSite(const String& oldKey, const String& newKey, const S
 
 // Articles and texts the reader has excluded don't count as books.
 static bool planetCounts(const String& bookKey, uint32_t size) {
+  if (planActive() && bookKey == g_plan.bookKey) return false;   // has its own rules
   return size >= PLANET_MIN_BOOK_BYTES && prefs.getInt((bookKey + "_n").c_str(), 0) != 1;
 }
 
@@ -6583,12 +6740,13 @@ static void decayPlanet() {
   bool changed = false;
   for (int i = 0; i < g_planet.head.count; i++) {
     PlanetSite& site = g_planet.sites[i];
-    if (site.permille >= 1000 || site.building == PLANET_OPEN || site.damage >= level) continue;
+    if (site.plan || site.permille >= 1000 || site.building == PLANET_OPEN || site.damage >= level) continue;
     site.damage = level;
     site.repair = 0;
     site.repaired = 0;
     changed = true;
   }
+  if (decayPlanSites()) changed = true;
   if (changed) savePlanet();
 }
 
@@ -6604,6 +6762,7 @@ static uint32_t planetSecondsToDecay() {
   if (g_planet.head.count == 0) return 0;
   const PlanetSite& site = g_planet.sites[g_planet.head.last];
   if (site.permille >= 1000 || site.building == PLANET_OPEN) return 0;
+  if (site.plan) return planSecondsToDecay(site);
   uint32_t idle = planetIdleSeconds();
   for (int level = site.damage; level < PLANET_MAX_DAMAGE; level++) {
     uint32_t due = PLANET_DECAY_DAYS[level] * 86400UL;
@@ -6619,7 +6778,7 @@ static void choosePlanetOpen(int i, int units);
 static void repairPlanet(int current, int pagesRead) {
   for (int i = 0; i < g_planet.head.count; i++) {
     PlanetSite& site = g_planet.sites[i];
-    if (site.damage == 0) continue;
+    if (site.damage == 0 || site.plan) continue;
     int pages = site.repair + pagesRead;
     while (site.damage > 0 && pages >= PLANET_REPAIR_PAGES) {
       pages -= PLANET_REPAIR_PAGES;
@@ -7144,6 +7303,7 @@ static int planetRepairPages(const PlanetSite& site) {
 static String planetSiteLabel(const PlanetSite& site) {
   if (site.building == PLANET_OPEN) return "Such dir aus, was hier entsteht!";
   String name = PLANET_BUILDING_NAMES[site.building];
+  if (site.damage > 0 && site.plan) return "Baufällig! " + planOwedText(site);
   if (site.damage > 0) return "Baufällig! Lies noch " + String(planetRepairPages(site)) + " Seiten";
   if (site.permille >= 1000) return name + ", fertig gebaut";
   return name + ", " + String((int)site.permille / 10) + "% gelesen";
@@ -7496,6 +7656,10 @@ static void makeBuildOffers() {
       uint32_t key = ((uint32_t)used[i] << 24) | (planetHash(site.book, g_build.slot * 50 + i) >> 8);
       if (best < 0 || key < bestKey) { best = i; bestKey = key; }
     }
+    // The first proposal for a Bible reading plan
+    for (int i = 0; k == 0 && site.plan && g_build.slot == UNIT_STAGE && i < count; i++) {
+      if (strcmp(PLANET_BUILDING_NAMES[i], "Kapelle") == 0) best = i;
+    }
     g_build.offers[k] = best;
   }
 }
@@ -7607,6 +7771,8 @@ static void drawBuild() {
       drawPlanetFind();
     } else if (g_build.globe) {
       drawPlanetGlobe(g_build.site / PLANET_WORLD_SITES, "Buch geschafft!", "1x: weiter", "");
+    } else if (g_build.plan) {
+      drawPlanSite();
     } else {
       const PlanetSite& site = g_planet.sites[g_build.site];
       String next = planetNextStep(site);
@@ -7638,6 +7804,10 @@ static void leaveBuild() {
   if (planetShowNext()) return;
   g_noteBuild = 0;
   g_noteFinds = 0;
+  if (g_build.toPlan) {
+    planShowList(PLAN_DUE);
+    return;
+  }
   mode = MODE_READER;
   if (g_build.atEnd) {
     finishBookDialog();
@@ -7703,7 +7873,7 @@ static void planetBookDeleted(const String& bookKey) {
 // Reading plans and the like can be taken off the planet as long as they aren't finished.
 static bool planetCanExclude() {
   if (g_build.choosing) return g_build.slot == UNIT_STAGE;
-  return g_build.inReader && !g_build.find && !g_build.globe && g_build.site < g_planet.head.count &&
+  return g_build.inReader && !g_build.plan && !g_build.find && !g_build.globe && g_build.site < g_planet.head.count &&
          g_planet.sites[g_build.site].permille < 1000;
 }
 
@@ -7736,6 +7906,678 @@ static void handleModeBuild() {
       leaveBuild();
     } else {
       drawBuild();
+    }
+  }
+}
+
+// ============================================================================
+//  Reading plan: "Bibelleseplan <year>.txt"
+//  One file with all days, each below a heading like "Donnerstag, 14. Januar",
+//  followed by the passage and its text. It is read like a book, but a day at a
+//  time: pages are counted from the start of the day, and every day gets ticked
+//  off. The building site of the plan grows with the ticks instead of the pages.
+//  The date comes from the computer with every sync (PALA:DATE).
+// ============================================================================
+static const char* const PLAN_MONTH_NAMES[12] = {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
+                                            "August", "September", "Oktober", "November", "Dezember"};
+static const char* const PLAN_WEEKDAY_NAMES[7] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
+
+// Days since 1970
+static uint32_t planDate(int year, int month, int day) {
+  if (month <= 2) { year--; month += 12; }
+  return 365UL * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day - 1 - 719468UL;
+}
+
+// 0 = not known since the battery was empty or the firmware was flashed
+static uint32_t planToday() {
+  return g_clockOffset == 0 ? 0 : (uint32_t)(((int64_t)time(nullptr) + g_clockOffset) / 86400);
+}
+
+static void setPlanClock(int64_t localSeconds) {
+  g_clockOffset = localSeconds - (int64_t)time(nullptr);
+}
+
+// The year of a reading plan, 0 for every other book
+static int planYear(const String& path) {
+  const String leaf = lastPathComponent(path);
+  String name;
+  for (size_t i = 0; i < leaf.length(); i++) {
+    const char c = (char)asciiLower((uint8_t)leaf[i]);
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) name += c;
+  }
+  const int at = name.indexOf("bibelleseplan");
+  if (at < 0) return 0;
+  const int year = name.substring(at + 13, at + 17).toInt();
+  return year >= 2000 && year < 2100 ? year : 0;
+}
+
+static String planFilePath(const String& bookKey) {
+  return "/pl_" + bookKey + ".bin";
+}
+
+static bool planBit(const uint8_t* bits, int day) {
+  return day >= 0 && day < PLAN_DAYS && (bits[day / 8] & (1 << (day % 8)));
+}
+
+static void setPlanBit(uint8_t* bits, int day) {
+  bits[day / 8] |= 1 << (day % 8);
+}
+
+static bool loadPlanFile(const String& bookKey, PlanFile& plan) {
+  const String path = planFilePath(bookKey);
+  if (!FS.exists(path)) return false;
+  File f = FS.open(path, "r");
+  if (!f) return false;
+  PlanFile found;
+  const bool ok = f.read((uint8_t*)&found, sizeof(found)) == (int)sizeof(found) && found.magic == PlanFile().magic;
+  f.close();
+  if (ok) plan = found;
+  return ok;
+}
+
+static bool savePlanFile(const String& bookKey, const PlanFile& plan) {
+  File f = FS.open("/plan.tmp", "w");
+  if (!f) return false;
+  const bool ok = f.write((const uint8_t*)&plan, sizeof(plan)) == sizeof(plan);
+  f.close();
+  if (ok) return FS.rename("/plan.tmp", planFilePath(bookKey));
+  FS.remove("/plan.tmp");
+  return false;
+}
+
+static int planTicks(const PlanFile& plan) {
+  int count = 0;
+  for (int d = 0; d < PLAN_DAYS; d++) if (planBit(plan.done, d)) count++;
+  return count;
+}
+
+// Days from before the start only count once they are read.
+static int planPermille(const PlanFile& plan) {
+  int ticks = 0, total = 0;
+  for (int d = 0; d < PLAN_DAYS; d++) {
+    const bool done = planBit(plan.done, d);
+    if (done) ticks++;
+    if (done || (planBit(plan.have, d) && plan.firstDay + d >= plan.start)) total++;
+  }
+  return total == 0 ? 0 : ticks * 1000 / total;
+}
+
+static int planDamage(int owed) {
+  return owed >= 7 ? 3 : owed >= 3 ? 2 : owed >= 1 ? 1 : 0;
+}
+
+// Counts the days that went by without a tick. Nothing happens without a date,
+// before the first opening, or when the clock was set back.
+static bool planAdvance(PlanFile& plan) {
+  const uint32_t today = planToday();
+  if (today == 0 || plan.seen == today) return false;
+  if (plan.start == 0) plan.start = plan.seen = today;
+  for (uint32_t d = plan.seen; d < today; d++) {
+    const int day = (int)d - (int)plan.firstDay;
+    if (planBit(plan.have, day) && !planBit(plan.done, day) && plan.owed < PLAN_MAX_OWED) plan.owed++;
+  }
+  plan.seen = today;
+  return true;
+}
+
+// Takes progress and damage over to the building site.
+static bool updatePlanSite(int i, const PlanFile& plan) {
+  PlanetSite& site = g_planet.sites[i];
+  const PlanetSite before = site;
+  site.plan = 1;
+  site.permille = max((int)site.permille, planPermille(plan));
+  site.repair = plan.owed;
+  site.damage = site.permille >= 1000 ? 0 : planDamage(plan.owed);
+  site.repaired = 0;
+  if (site.damage == 0 && site.built != planetUnits(site)) {
+    const int units = site.built;
+    site.built = planetUnits(site);
+    if (units > 0 && site.permille < 1000) choosePlanetOpen(i, units);
+  }
+  return memcmp(&before, &site, sizeof(site)) != 0;
+}
+
+static String planSiteKey(const PlanetSite& site) {
+  char key[16];
+  snprintf(key, sizeof(key), "b_%08lx", (unsigned long)site.book);
+  return String(key);
+}
+
+// For the planet and the lock screen, without opening the plan
+static bool decayPlanSites() {
+  bool changed = false;
+  for (int i = 0; i < g_planet.head.count; i++) {
+    PlanFile plan;
+    if (!g_planet.sites[i].plan || !loadPlanFile(planSiteKey(g_planet.sites[i]), plan)) continue;
+    if (planAdvance(plan)) savePlanFile(planSiteKey(g_planet.sites[i]), plan);
+    if (updatePlanSite(i, plan)) changed = true;
+  }
+  return changed;
+}
+
+// When the building of a plan gets its next damage, always shortly after midnight; 0 = not soon.
+static uint32_t planSecondsToDecay(const PlanetSite& site) {
+  PlanFile plan;
+  const uint32_t today = planToday();
+  if (today == 0 || !loadPlanFile(planSiteKey(site), plan)) return 0;
+  const uint32_t left = 86400 - (uint32_t)(((int64_t)time(nullptr) + g_clockOffset) % 86400);
+  int owed = plan.owed;
+  for (int n = 0; n < PLAN_MAX_OWED; n++) {
+    const int day = (int)today + n - (int)plan.firstDay;
+    if (planBit(plan.have, day) && !planBit(plan.done, day)) owed++;
+    if (planDamage(owed) > planDamage(plan.owed)) return left + n * 86400UL + 60;
+  }
+  return 0;
+}
+
+static int planPermilleForBook(const String& path) {
+  PlanFile plan;
+  return loadPlanFile(prefKeyForBook(path), plan) ? planPermille(plan) : 0;
+}
+
+// For the word "offen" in the list of books
+static bool planOpenToday(const String& path) {
+  PlanFile plan;
+  const uint32_t today = planToday();
+  if (today == 0 || !loadPlanFile(prefKeyForBook(path), plan)) return false;
+  const int day = (int)today - (int)plan.firstDay;
+  return planBit(plan.have, day) && !planBit(plan.done, day);
+}
+
+// ---- Days of the open plan ---------------------------------------------------
+static bool planActive() {
+  return g_plan.count > 0 && g_reader.currentBookKey.length() > 0 && g_plan.bookKey == g_reader.currentBookKey;
+}
+
+// "Donnerstag, 14. Januar" -> day of the year, -1 for any other line
+static int planHeadingDay(const String& line, int year) {
+  int at = -1;
+  for (const char* weekday : PLAN_WEEKDAY_NAMES) {
+    if (line.startsWith(String(weekday) + ",")) at = strlen(weekday) + 1;
+  }
+  if (at < 0) return -1;
+  while (at < (int)line.length() && line[at] == ' ') at++;
+  int day = 0;
+  while (at < (int)line.length() && line[at] >= '0' && line[at] <= '9' && day < 100) day = day * 10 + line[at++] - '0';
+  if (at >= (int)line.length() || line[at] != '.') return -1;
+  String month = line.substring(at + 1);
+  month.trim();
+  for (int m = 0; m < 12; m++) {
+    if (month != PLAN_MONTH_NAMES[m]) continue;
+    const uint32_t first = planDate(year, m + 1, 1);
+    const uint32_t next = m == 11 ? planDate(year + 1, 1, 1) : planDate(year, m + 2, 1);
+    return day >= 1 && day <= (int)(next - first) ? (int)(first - planDate(year, 1, 1)) + day - 1 : -1;
+  }
+  return -1;
+}
+
+// Finds the headings once and remembers them in the file that other books use for
+// their chapters, so that it goes away together with an old text.
+static void findPlanDays(int year) {
+  const String cachePath = chapterCachePathForBook(g_reader.currentBookPath);
+  const uint32_t size = g_reader.file.size();
+  const uint32_t wanted[2] = {PLAN_INDEX_MAGIC, size};
+  uint32_t head[2] = {0, 0};
+  uint16_t count = 0;
+  g_plan.count = 0;
+  if (FS.exists(cachePath)) {
+    File f = FS.open(cachePath, "r");
+    if (f && f.read((uint8_t*)head, sizeof(head)) == (int)sizeof(head) && memcmp(head, wanted, sizeof(head)) == 0 &&
+        f.read((uint8_t*)&count, sizeof(count)) == (int)sizeof(count) && count <= PLAN_DAYS &&
+        f.read((uint8_t*)g_plan.days, sizeof(g_plan.days)) == (int)sizeof(g_plan.days) &&
+        f.read((uint8_t*)g_plan.offsets, sizeof(g_plan.offsets)) == (int)sizeof(g_plan.offsets)) {
+      g_plan.count = count;
+    }
+    if (f) f.close();
+    if (g_plan.count > 0) return;
+  }
+
+  drawCenter("Bibelleseplan", "Einen Moment ...");
+  String line;
+  uint32_t pos = 0, lineStart = 0;
+  uint8_t buf[512];
+  auto endLine = [&]() {
+    if (line.startsWith("\xEF\xBB\xBF")) line.remove(0, 3);
+    line.trim();
+    const int day = planHeadingDay(line, year);
+    if (day >= 0 && g_plan.count < PLAN_DAYS && (g_plan.count == 0 || day > g_plan.days[g_plan.count - 1])) {
+      g_plan.days[g_plan.count] = day;
+      g_plan.offsets[g_plan.count++] = lineStart;
+    }
+    line = "";
+  };
+  g_reader.file.seek(0);
+  while (pos < size) {
+    const int got = g_reader.file.read(buf, sizeof(buf));
+    if (got <= 0) break;
+    for (int i = 0; i < got; i++, pos++) {
+      if (buf[i] == '\n') {
+        endLine();
+        lineStart = pos + 1;
+      } else if (line.length() < 48) {
+        line += (char)buf[i];
+      }
+    }
+  }
+  endLine();
+  if (g_plan.count == 0) return;
+
+  File f = FS.open(cachePath, "w");
+  if (!f) return;
+  count = g_plan.count;
+  f.write((const uint8_t*)wanted, sizeof(wanted));
+  f.write((const uint8_t*)&count, sizeof(count));
+  f.write((const uint8_t*)g_plan.days, sizeof(g_plan.days));
+  f.write((const uint8_t*)g_plan.offsets, sizeof(g_plan.offsets));
+  f.close();
+}
+
+static uint32_t planDayEnd(int i) {
+  return i + 1 < g_plan.count ? g_plan.offsets[i + 1] : (uint32_t)g_reader.file.size();
+}
+
+// The line below the heading: "Psalm 23". Returns where the text begins.
+static uint32_t planPassage(int i, String& passage) {
+  uint32_t pos = g_plan.offsets[i];
+  const uint32_t end = planDayEnd(i);
+  passage = "";
+  uint8_t buf[200];
+  g_reader.file.seek(pos);
+  const int got = g_reader.file.read(buf, min((uint32_t)sizeof(buf), end - pos));
+  int at = 0;
+  while (at < got && buf[at] != '\n') at++;
+  while (at < got && (buf[at] == '\n' || buf[at] == '\r' || buf[at] == ' ')) at++;
+  const uint32_t heading = pos + at;
+  while (at < got && buf[at] != '\n') passage += (char)buf[at++];
+  passage.trim();
+  if (passage.length() <= 60) return pos + at;
+  passage = "";   // the text follows without naming the passage
+  return heading;
+}
+
+static uint32_t planDateOf(int i) {
+  return g_plan.file.firstDay + g_plan.days[i];
+}
+
+static bool planDone(int i) {
+  return planBit(g_plan.file.done, g_plan.days[i]);
+}
+
+static int planMonthOf(int i) {
+  int month = 0;
+  while (month < 11 && planDateOf(i) >= planDate(g_plan.year, month + 2, 1)) month++;
+  return month;
+}
+
+static int planMonthDay(int i) {
+  return planDateOf(i) - planDate(g_plan.year, planMonthOf(i) + 1, 1) + 1;
+}
+
+static const char* planWeekday(int i) {
+  return PLAN_WEEKDAY_NAMES[(planDateOf(i) + 4) % 7];
+}
+
+static String planShortDate(int i) {
+  return String(planMonthDay(i)) + "." + String(planMonthOf(i) + 1) + ".";
+}
+
+// Where today is in the plan, -1 = not in it or not known
+static int planTodayIndex() {
+  const uint32_t today = planToday();
+  for (int i = 0; today != 0 && i < g_plan.count; i++) if (planDateOf(i) == today) return i;
+  return -1;
+}
+
+// Without a date or outside the plan: the day after the last one that was ticked off
+static int planNextIndex() {
+  int next = 0;
+  for (int i = 0; i < g_plan.count; i++) if (planDone(i)) next = i + 1;
+  for (; next == 0 && next + 1 < g_plan.count && planDateOf(next) < g_plan.file.start; ) next++;
+  return min(next, g_plan.count - 1);
+}
+
+static void planShowDayText(int i, int page) {
+  String passage;
+  g_plan.day = i;
+  g_reader.endOffset = planDayEnd(i);
+  g_reader.boldUntil = planPassage(i, passage);
+  g_reader.pageOffsets[0] = g_plan.offsets[i];
+  g_reader.knownPages = 1;
+  g_reader.eofReached = false;
+  g_reader.pageIndex = max(0, page);
+  resetSaveThrottle();
+  ensureOffsetsUpTo(g_reader.pageIndex + PREFETCH_AHEAD_PAGES);
+}
+
+// Called by openBookByIndex(). False: no days found, then it's a book like any other.
+static bool openPlan() {
+  const int year = planYear(g_reader.currentBookPath);
+  g_plan.count = 0;
+  if (year == 0) return false;
+  findPlanDays(year);
+  if (g_plan.count == 0) return false;
+  clearChapters();
+  g_plan.bookKey = g_reader.currentBookKey;
+  g_plan.year = year;
+  g_plan.file = PlanFile();
+  loadPlanFile(g_plan.bookKey, g_plan.file);
+  const PlanFile before = g_plan.file;
+  g_plan.file.firstDay = planDate(year, 1, 1);
+  memset(g_plan.file.have, 0, sizeof(g_plan.file.have));
+  for (int i = 0; i < g_plan.count; i++) setPlanBit(g_plan.file.have, g_plan.days[i]);
+  planAdvance(g_plan.file);
+  if (memcmp(&before, &g_plan.file, sizeof(before)) != 0) savePlanFile(g_plan.bookKey, g_plan.file);
+
+  // "_d": the day that was opened last, + 1; negative = it was left for the list
+  const int saved = prefs.getInt((g_plan.bookKey + "_d").c_str(), 0);
+  g_plan.reading = false;
+  int open = -1;
+  for (int i = 0; i < g_plan.count; i++) if (g_plan.days[i] + 1 == abs(saved)) open = i;
+  if (open >= 0) {
+    g_plan.reading = saved > 0;
+    planShowDayText(open, prefs.getInt((g_plan.bookKey + "_p").c_str(), 0));
+  } else {
+    planShowDayText(planNextIndex(), 0);
+  }
+  return true;
+}
+
+static void savePlanPlace(bool reading) {
+  g_plan.reading = reading;
+  const int day = g_plan.days[g_plan.day] + 1;
+  prefs.putInt((g_plan.bookKey + "_d").c_str(), reading ? day : -day);
+}
+
+static void openPlanDay(int i) {
+  const bool resume = i == g_plan.day && !planDone(i);
+  planShowDayText(i, resume ? prefs.getInt((g_plan.bookKey + "_p").c_str(), 0) : 0);
+  savePlanPlace(true);
+  saveProgressThrottled(true);
+  mode = MODE_READER;
+  g_planetNote = "";
+  g_reader.pageTurnsSinceFull++;
+  renderCurrentPage();
+}
+
+// ---- Lists and the end of a day ----------------------------------------------
+static void drawPlanBox(int x, int y, int size, bool done) {
+  const int line = size > 20 ? 2 : 1;
+  for (int k = 0; k < line; k++) gfx.drawRect(x + k, y + k, size - 2 * k, size - 2 * k, 1);
+  if (!done) return;
+  for (int k = 0; k < (size > 20 ? 4 : size > 8 ? 2 : 1); k++) {
+    gfx.drawLine(x + size / 4, y + size / 2 + k, x + size * 2 / 5, y + size * 2 / 3 + k, 1);
+    gfx.drawLine(x + size * 2 / 5, y + size * 2 / 3 + k, x + size * 3 / 4, y + size / 4 + k, 1);
+  }
+}
+
+static void fillPlanRows() {
+  g_plan.rowCount = 0;
+  g_plan.row = 0;
+  auto add = [&](int value) {
+    if (g_plan.rowCount < (int)(sizeof(g_plan.rows) / sizeof(g_plan.rows[0]))) g_plan.rows[g_plan.rowCount++] = value;
+  };
+  if (g_plan.view == PLAN_DUE) {
+    const uint32_t today = planToday();
+    const int todayAt = planTodayIndex();
+    if (todayAt >= 0) add(todayAt);
+    // Missed days stay here for a week, the oldest first
+    for (int i = 0; today != 0 && i < g_plan.count; i++) {
+      const uint32_t date = planDateOf(i);
+      if (date >= today || date + 7 < today || date < g_plan.file.start || planDone(i)) continue;
+      add(i);
+    }
+    if (g_plan.rowCount == 0) add(planNextIndex());
+    add(-1);
+    for (int r = g_plan.rowCount - 2; r >= 0; r--) if (!planDone(g_plan.rows[r])) g_plan.row = r;
+  } else if (g_plan.view == PLAN_MONTHS) {
+    for (int i = 0; i < g_plan.count; i++) {
+      if (g_plan.rowCount == 0 || g_plan.rows[g_plan.rowCount - 1] != planMonthOf(i)) add(planMonthOf(i));
+      if (planMonthOf(i) == g_plan.month) g_plan.row = g_plan.rowCount - 1;
+    }
+  } else {
+    for (int i = 0; i < g_plan.count; i++) if (planMonthOf(i) == g_plan.month) add(i);
+    for (int r = g_plan.rowCount - 1; r >= 0; r--) if (!planDone(g_plan.rows[r])) g_plan.row = r;
+  }
+}
+
+static void drawPlanList() {
+  prepareMenuFrame();
+  const int ticks = planTicks(g_plan.file);
+  const String title = g_plan.view == PLAN_DUE ? String("Bibelleseplan")
+                     : g_plan.view == PLAN_MONTHS ? String("Alle Tage") : String(PLAN_MONTH_NAMES[g_plan.month]);
+  const String count = String(ticks) + (ticks == 1 ? " Tag gelesen" : " Tage gelesen");
+  u8g2.setFont(BOLD_FONT);
+  const int titleY = u8g2.getFontAscent() + 3;
+  u8g2.setCursor(MARGIN_X + 4, titleY);
+  u8g2.print(title.c_str());
+  u8g2.setFont(u8g2_font_helvR08_te);
+  u8g2.setCursor(SCREEN_W - 4 - u8g2.getUTF8Width(count.c_str()), titleY);
+  u8g2.print(count.c_str());
+  gfx.drawFastHLine(0, titleY + 5, SCREEN_W, 1);
+
+  u8g2.setFont(MAIN_FONT);
+  const int ascent = u8g2.getFontAscent();
+  const int top = titleY + 9, bottom = SCREEN_H - 11;
+  int lineH = ascent - u8g2.getFontDescent() + 1;
+  const int visible = min(g_plan.rowCount, max(1, (bottom - top) / lineH));
+  lineH = min(lineH + 3, (bottom - top) / visible);
+  const int first = constrain(g_plan.row - visible / 2, 0, g_plan.rowCount - visible);
+  const int today = planTodayIndex();
+  for (int r = first; r < first + visible; r++) {
+    const int y = top + ascent + (r - first) * lineH;
+    const int i = g_plan.rows[r];
+    const bool selected = r == g_plan.row;
+    String text, right;
+    bool box = false, done = false;
+    if (g_plan.view == PLAN_MONTHS) {
+      int all = 0, read = 0;
+      for (int k = 0; k < g_plan.count; k++) {
+        if (planMonthOf(k) != i) continue;
+        all++;
+        if (planDone(k)) read++;
+      }
+      text = PLAN_MONTH_NAMES[i];
+      right = String(read) + " von " + String(all);
+    } else if (i < 0) {
+      text = "Alle Tage";
+    } else {
+      String passage;
+      planPassage(i, passage);
+      box = true;
+      done = planDone(i);
+      const bool next = g_plan.view == PLAN_DUE && planToday() == 0;
+      text = next ? String("Weiter mit") : i == today ? String("Heute") : String(planWeekday(i)).substring(0, 2) + " " + planShortDate(i);
+      text += ": " + (passage.length() > 0 ? passage : planShortDate(i));
+    }
+    if (selected) gfx.fillTriangle(3, y - ascent / 2 - 4, 3, y - ascent / 2 + 4, 7, y - ascent / 2, 1);
+    const int size = lineH < 13 ? 8 : 10;
+    if (box) drawPlanBox(14, y - ascent / 2 - size / 2, size, done);
+    u8g2.setFont(selected ? BOLD_FONT : MAIN_FONT);
+    const int x = box ? 31 : 14;
+    while (text.length() > 0 && u8g2.getUTF8Width(text.c_str()) > SCREEN_W - x - 2) {
+      text.remove(text.length() - 1);
+      text = text.substring(0, utf8CompletePrefixLen(text));
+    }
+    u8g2.setCursor(x, y);
+    u8g2.print(text.c_str());
+    if (right.length() > 0) {
+      u8g2.setFont(u8g2_font_helvR08_te);
+      u8g2.setCursor(SCREEN_W - 4 - u8g2.getUTF8Width(right.c_str()), y);
+      u8g2.print(right.c_str());
+    }
+  }
+  drawCenteredLegend(g_plan.view == PLAN_DUE ? "1x: weiter   2x: öffnen   3x: Bücher"
+                     : g_plan.view == PLAN_MONTHS ? "1x: weiter   2x: öffnen   3x: zurück"
+                                                  : "1x: weiter   2x: lesen   3x: zurück   halten: +7", SCREEN_H - 1);
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+// Takes the date over: for the list of the open plan and for its building site
+static void updateOpenPlan() {
+  if (planAdvance(g_plan.file)) savePlanFile(g_plan.bookKey, g_plan.file);
+  const int i = findPlanetSite(g_plan.bookKey);
+  if (i >= 0 && updatePlanSite(i, g_plan.file)) savePlanet();
+}
+
+static void planShowList(PlanView view) {
+  if (!planActive() || (!g_reader.file && !reopenCurrentBookIfNeeded())) {
+    enterLibraryRoot(true);
+    return;
+  }
+  statsFlush();
+  mode = MODE_PLAN;
+  g_plan.view = view;
+  if (view == PLAN_DUE) {
+    savePlanPlace(false);
+    updateOpenPlan();
+    g_plan.month = planMonthOf(planTodayIndex() >= 0 ? planTodayIndex() : planNextIndex());
+  }
+  fillPlanRows();
+  drawPlanList();
+}
+
+// After the last page of a day
+static void planShowEnd() {
+  saveProgressThrottled(true);
+  statsFlush();
+  mode = MODE_PLAN;
+  g_plan.view = PLAN_END;
+  const int i = g_plan.day;
+  prepareMenuFrame();
+  drawPlanBox(20, 37, 34, planDone(i));
+  u8g2.setFont(u8g2_font_helvB10_te);
+  u8g2.setCursor(70, 50);
+  u8g2.print((String(planWeekday(i)) + ",").c_str());
+  u8g2.setCursor(70, 67);
+  u8g2.print((String(planMonthDay(i)) + ". " + PLAN_MONTH_NAMES[planMonthOf(i)]).c_str());
+  u8g2.setFont(u8g2_font_helvR08_te);
+  drawLegend(planDone(i) ? "1x: weiter" : "1x: abhaken", 70, 90);
+  drawLegend("2x: zurück zum Text", 70, 103);
+  u8g2.setFont(MAIN_FONT);
+  display.update();
+}
+
+// ticked = day of the year + 1 that was just ticked off
+static void planShowSite(bool fromReader, int ticked, bool healed, bool grown) {
+  const int i = findPlanetSite(g_plan.bookKey);
+  if (i < 0) return;
+  updateOpenPlan();
+  g_build = BuildState();
+  g_build.site = i;
+  g_build.inReader = true;
+  g_build.plan = true;
+  g_build.toPlan = !fromReader;
+  g_build.ticked = ticked;
+  g_build.healed = healed;
+  g_build.grown = grown;
+  mode = MODE_BUILD;
+  buildNext();
+}
+
+static void tickPlanDay() {
+  PlanFile& plan = g_plan.file;
+  planAdvance(plan);
+  const int day = g_plan.days[g_plan.day];
+  const int damage = planDamage(plan.owed);
+  setPlanBit(plan.done, day);
+  if (plan.owed > 0) plan.owed--;
+  if (!savePlanFile(g_plan.bookKey, plan)) {
+    plan.done[day / 8] &= ~(1 << (day % 8));
+    drawCenter("Speicher voll", "Nicht abgehakt");
+    delay(1500);
+    planShowEnd();
+    return;
+  }
+  savePlanPlace(false);
+
+  int i = findPlanetSite(g_plan.bookKey);
+  if (i < 0 && g_planet.head.count < PLANET_MAX_SITES && prefs.getInt((g_plan.bookKey + "_n").c_str(), 0) != 1) {
+    i = g_planet.head.count++;
+    g_planet.sites[i] = PlanetSite();
+    g_planet.sites[i].book = planetBookHash(g_plan.bookKey);
+    g_planet.sites[i].plan = 1;
+    setPlanetTitle(g_planet.sites[i], bookDisplayName(g_reader.currentBookPath));
+  }
+  if (i < 0) {
+    planShowList(PLAN_DUE);
+    return;
+  }
+  const int units = g_planet.sites[i].built;
+  updatePlanSite(i, plan);
+  if (planTicks(plan) % PLAN_FIND_EVERY == 0) addPlanetFind(i, false);
+  g_planet.head.last = i;
+  savePlanet();
+  planShowSite(false, day + 1, damage > 0 && planDamage(plan.owed) == 0,
+               g_planet.sites[i].damage == 0 && units != g_planet.sites[i].built);
+}
+
+static String planOwedText(const PlanetSite& site) {
+  return "Noch " + String((int)site.repair) + (site.repair == 1 ? " Tag" : " Tage") + ", dann ist alles heil";
+}
+
+// The building site after a tick or four clicks
+static void drawPlanSite() {
+  const PlanetSite& site = g_planet.sites[g_build.site];
+  if (g_build.ticked == 0) {
+    drawPlanetView(g_build.site, String(site.title), planetSiteLabel(site), "1x: weiter");
+    return;
+  }
+  String line;
+  const int left = PLAN_FIND_EVERY - planTicks(g_plan.file) % PLAN_FIND_EVERY;
+  if (site.permille >= 1000) line = "Geschafft! Der ganze Plan ist gelesen";
+  else if (site.damage > 0) line = "Repariert! " + planOwedText(site);
+  else if (g_build.healed) line = "Alles wieder heil!";
+  else if (g_build.grown && site.building != PLANET_OPEN) line = buildNews();
+  else if (left == PLAN_FIND_EVERY) line = "Du hast etwas gefunden!";
+  else line = "Noch " + String(left) + (left == 1 ? " Tag" : " Tage") + " bis zum nächsten Fundstück";
+
+  int at = 0;
+  while (at + 1 < g_plan.count && g_plan.days[at] + 1 != g_build.ticked) at++;
+  const String text = "Abgehakt: " + String(planMonthDay(at)) + ". " + PLAN_MONTH_NAMES[planMonthOf(at)];
+  drawPlanetView(g_build.site, "    " + text, line, "1x: weiter");
+  u8g2.setFont(u8g2_font_helvB08_te);
+  drawPlanBox((SCREEN_W - u8g2.getUTF8Width(("    " + text).c_str())) / 2 - 1, 90, 9, true);
+}
+
+// Three clicks: one level up
+static void planBack() {
+  if (g_plan.view == PLAN_DUE) enterBooksList(g_reader.currentBookPath);
+  else planShowList(g_plan.view == PLAN_MONTH ? PLAN_MONTHS : PLAN_DUE);
+}
+
+static void handleModePlan() {
+  if (!planActive()) {
+    enterLibraryRoot(true);
+    return;
+  }
+  if (g_plan.view == PLAN_END) {
+    if (btns.shortClick) {
+      if (planDone(g_plan.day)) planShowList(PLAN_DUE);
+      else tickPlanDay();
+    } else if (btns.doubleClick) {
+      mode = MODE_READER;
+      renderCurrentPage();
+    }
+    return;
+  }
+  if (btns.quadClick) {
+    planShowSite(false);
+  } else if (btns.shortClick) {
+    g_plan.row = (g_plan.row + 1) % g_plan.rowCount;
+    drawPlanList();
+  } else if (btns.longClick && g_plan.view == PLAN_MONTH) {
+    g_plan.row = g_plan.row + 7 < g_plan.rowCount ? g_plan.row + 7 : 0;
+    drawPlanList();
+  } else if (btns.doubleClick) {
+    const int i = g_plan.rows[g_plan.row];
+    if (g_plan.view == PLAN_MONTHS) {
+      g_plan.month = i;
+      planShowList(PLAN_MONTH);
+    } else if (i < 0) {
+      planShowList(PLAN_MONTHS);
+    } else {
+      openPlanDay(i);
     }
   }
 }
@@ -7788,7 +8630,8 @@ static void finishBookDialog() {
 static void handleModeReader() {
   if (btns.quadClick) {
     g_planetNote = "";
-    planetInterrupt(false);
+    if (planActive()) planShowSite(true);
+    else planetInterrupt(false);
     return;
   }
 
@@ -7823,9 +8666,13 @@ static void handleModeReader() {
     bool isAtEnd = g_reader.eofReached && (g_reader.pageIndex >= g_reader.knownPages - 1);
 
     // Only forward page turns count as reading.
-    statsPageRead(isAtEnd ? (uint32_t)g_reader.file.size()
+    statsPageRead(isAtEnd ? (planActive() ? g_reader.endOffset : (uint32_t)g_reader.file.size())
                           : g_reader.pageOffsets[min(g_reader.pageIndex + 1, g_reader.knownPages - 1)]);
 
+    if (isAtEnd && planActive()) {
+      planShowEnd();
+      return;
+    }
     if (isAtEnd) {
       g_planetNote = "";
       g_stats.finished = true;
@@ -7919,7 +8766,12 @@ void loop() {
   if (btns.tripleClick && mode != MODE_UPLOAD && mode != MODE_BM_PREVIEW) {
     // Reader -> Books list (current book preselected) -> Home
     // App -> Apps list (current app preselected) -> Home
-    if (mode == MODE_READER || mode == MODE_CHAPTERS) {
+    if (mode == MODE_PLAN) {
+      planBack();
+    } else if (mode == MODE_READER && planActive()) {
+      saveProgressThrottled(true);
+      planShowList(PLAN_DUE);
+    } else if (mode == MODE_READER || mode == MODE_CHAPTERS) {
       enterBooksList(g_reader.currentBookPath);
     } else if (mode == MODE_BUILD) {
       buildLater();
@@ -7950,6 +8802,7 @@ void loop() {
     case MODE_PIG:            handleModePig(); break;
     case MODE_PLANET:         handleModePlanet(); break;
     case MODE_BUILD:          handleModeBuild(); break;
+    case MODE_PLAN:           handleModePlan(); break;
   }
 
   // Animate a too-long selected library title as a scrolling marquee.
