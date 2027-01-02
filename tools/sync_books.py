@@ -357,11 +357,12 @@ def repair_books(port, local_files):
         except Exception as e:
             print(f"    {os.path.basename(path)} nicht lesbar: {e}")
             continue
-        # A very different size is another book or edition, not damage
+        # A very different size is another book or edition, not damage. A reading plan
+        # may be corrected or completed during the year, its ticks stay.
         if size == wanted or done.get(key) == wanted:
             intact += 1
             continue
-        if abs(size - wanted) > 64 + wanted // 50:
+        if abs(size - wanted) > 64 + wanted // 50 and not is_plan(name):
             print(f"    Andere Fassung auf dem Pala, bleibt so: {name} ({size} statt {wanted} Bytes)")
             continue
         print(f"--> Repariere: {name} ({size} statt {wanted} Bytes)")
@@ -421,6 +422,12 @@ def send_to_app(port, names=None):
     return planet, books
 
 
+def is_plan(name):
+    """A reading plan with all days of its year, "Bibelleseplan 2027.txt": the Pala opens
+    the right day and ticks it off (planYear in the firmware)."""
+    return re.search(r"bibelleseplan20\d\d", simplify_name(name)) is not None
+
+
 def is_daily_bible(name):
     key = simplify_name(name)
     return "bibelfuerheute" in key or "bibelheute" in key
@@ -468,7 +475,7 @@ def update_history(planet, books, removed=()):
 
     def add(name, size, article, date):
         key = book_key(name)
-        if not key or key in known or is_daily_bible(name):
+        if not key or key in known or is_daily_bible(name) or is_plan(name):
             return
         known.add(key)
         entries.append({"name": name, "finished": date, "article": bool(article), "bytes": size})
@@ -565,11 +572,21 @@ def move_to_read(path):
     os.rename(path, target)
 
 
+def send_date(port):
+    """The Pala has no calendar: its reading plan needs the date. Never raises."""
+    try:
+        if pala_upload.set_date(port):
+            print("    Datum an den Pala übertragen")
+    except Exception as e:
+        print(f"    Datum nicht übertragen: {e}")
+
+
 def run_planet(port=None):
     port = port or pala_upload.find_port()
     if not port:
         emit("error", message="Kein Pala über USB gefunden.")
         return 1
+    send_date(port)   # before the planet is read, so that it is up to date
     emit("step", name="Bücher und Leseplanet abholen")
     planet, books = send_to_app(port)
     if os.path.isdir(SOURCE_DIR):
@@ -590,6 +607,8 @@ def run_sync(port=None):
         print("Kein Pala über USB gefunden. Bitte anschließen!")
         emit("error", message="Kein Pala über USB gefunden.")
         return 1
+
+    send_date(port)
 
     # 1. Zitate verarbeiten & Pala Log leeren
     emit("step", name="Zitate abholen")
@@ -751,6 +770,7 @@ def run_sync(port=None):
 
     if STATS["deleted_pala"] + STATS["uploaded"] + STATS["repaired"] > 0:
         send_to_app(port)
+    send_date(port)   # once more: a restart of the Pala during the sync would have lost it
 
     print("\nSpiegelung erfolgreich beendet!")
     emit("done", **STATS)

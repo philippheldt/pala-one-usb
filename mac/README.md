@@ -27,6 +27,7 @@ Kleine Mac-App, die einen Ordner (z. B. in pCloud Drive) mit dem Pala One synchr
 - **Synchronisieren** startet den Sync von Hand.
 - **Ordner** (unten rechts): Ist `~/pCloud Drive/books-articles` vorhanden, wird dieser Ordner automatisch genommen.
 - **Beschädigte Bücher**: Mit alter Firmware übertragene Bücher haben fehlende Leerzeichen („neueBotschaft“). Der Sync erkennt sie an der Länge und ersetzt den Text. Lesestand, Lesezeichen und Bauplatz bleiben. Dafür braucht der Pala die Firmware mit dem Befehl `PALA:REP`.
+- **Bibelleseplan**: Eine Datei `Bibelleseplan 2027.txt` im Sync-Ordner kommt als Ganzes auf den Pala und bleibt dort; ändert sie sich, wird nur der Text ersetzt, die Häkchen bleiben. Jeder Sync überträgt auch das Datum. Aufbau der Datei: siehe Anleitung der Firmware.
 - **Tempo**: Mit aktueller Pala-Firmware laufen Buch-Uploads mit 460800 statt 115200 Baud (`PALA:BAUD`). Klappt das nicht, überträgt der Sync von selbst mit normalem Tempo.
 - **Protokoll**: Fortschritt und vollständige Ausgabe. Das Protokoll liegt zusätzlich unter `~/Library/Logs/PalaSync.log`.
 

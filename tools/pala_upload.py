@@ -683,6 +683,28 @@ def fetch_books(port):
     return run_with_wake(port, attempt)
 
 
+def set_date(port):
+    """Tells the reader the local date and time, for its reading plan. False if its
+    firmware doesn't know reading plans."""
+    def info(ser, fast):
+        ser.write(b"PALA:INFO\n")
+        ser.flush()
+        return read_until(ser, ("PALA:INFO:",), deadline=(6 if fast else 15))
+
+    def attempt(ser, fast):
+        now = time.time()
+        local = int(now) + time.localtime(now).tm_gmtoff
+        ser.write(f"PALA:DATE:{local}\n".encode())
+        ser.flush()
+        return read_until(ser, ("PALA:OKDATE", "PALA:ERR:"), deadline=(5 if fast else 10))
+
+    line = run_with_wake(port, info)
+    if not isinstance(line, str) or ";plan=1" not in line:
+        return False
+    answer = run_with_wake(port, attempt)
+    return isinstance(answer, str) and "PALA:OKDATE" in answer
+
+
 def info_device(port):
     def attempt(ser, fast):
         ser.write(b"PALA:INFO\n")

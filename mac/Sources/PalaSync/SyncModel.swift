@@ -113,7 +113,7 @@ final class SyncModel: ObservableObject {
     func refreshLibrary() {
         library.reload()
         let items = bookcase.items.filter { item in
-            !item.article && !item.id.contains("bibelfuerheute") && (item.author.isEmpty || library.cover(item) == nil)
+            !item.article && !item.id.contains("bibelfuerheute") && !item.id.contains("bibelleseplan") && (item.author.isEmpty || library.cover(item) == nil)
         }
         library.want(items.map { WantedBook(key: $0.id, title: $0.title, author: $0.author.isEmpty ? nil : $0.author, isbn: $0.isbn) })
     }

@@ -110,11 +110,21 @@ On the screen, dots stand for clicks and a bar for holding: ● = 1x, ●● = 2
 | Books list | next entry | open book | delete book (asks first) | → Home |
 | Home | next entry | open entry | – | – |
 | Apps | next entry | open app | – | → Home |
+| Bible reading plan | next entry | read the day | in a month: skip a week | back |
 | Reading planet | next page / turn | look closer / back | lock screen: planet/standard | → Apps |
 | Pig: playing | roll | bank the pot | new game (asks first) | keep the game → Apps |
 | Confirm dialog | switch option | choose selected option | cancel | cancel |
 
 Paging past the last page of a book asks whether the finished book should be deleted ("Behalten" is preselected). The confirm dialog cancels itself after 30 s without input. Deletes requested by the PC tool (`pala_upload.py del`, sync) run immediately without a dialog.
+
+### Bible reading plan
+
+A text file called `Bibelleseplan <year>.txt`, such as `Bibelleseplan 2027.txt`, is always at the top of the Books list and has its own icon. Every day starts with its date in German on a line of its own ("Donnerstag, 14. Januar"), followed by the passage and its text.
+
+- **Opening it** shows today and the missed days of the last week. "Alle Tage" leads to every other day, month by month; holding skips a week there.
+- **Ticking off:** after the last page of a day comes a box, one click ticks the day off.
+- **Building site:** the plan has its own one, which grows with the ticks. Every seventh tick brings a find. After 1, 3 and 7 missed days the building gets more dilapidated; each tick repairs one missed day, and 7 are always enough.
+- **Date:** comes from the computer with every sync (`PALA:DATE`). If it isn't known (empty battery), the plan goes on after the last tick and nothing decays.
 
 ### Reading planet
 
