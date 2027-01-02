@@ -97,7 +97,7 @@ Auf dem Display stehen Punkte für Klicks und ein Balken fürs Halten: ● = 1x,
 
 | Wo | Kurzer Klick | Doppelklick | Langer Klick | Triple-Klick |
 |---|---|---|---|---|
-| Lesemodus | nächste Seite | vorherige Seite | Seite als Zitat speichern | → Bücherliste (aktuelles Buch markiert) |
+| Lesemodus | nächste Seite | vorherige Seite | Seite als Zitat speichern (Zeichen ❞ unten) | → Bücherliste (aktuelles Buch markiert) |
 | Lesemodus, 4 Klicks | Leseplanet ansehen (siehe unten) | | | |
 | Bücherliste | nächster Eintrag | Buch öffnen | Buch löschen (mit Rückfrage) | → Startseite |
 | Startseite | nächster Eintrag | Eintrag öffnen | – | – |
@@ -105,6 +105,8 @@ Auf dem Display stehen Punkte für Klicks und ein Balken fürs Halten: ● = 1x,
 | Leseplanet | nächste Seite / drehen | näher ansehen / zurück | Lockscreen: Planet/Standard | → Apps |
 | Pig: im Spiel | würfeln | Topf sichern | neues Spiel (mit Rückfrage) | Spiel bleibt erhalten → Apps |
 | Rückfrage-Dialog | Option wechseln | markierte Option wählen | abbrechen | abbrechen |
+
+Eine gespeicherte Seite erkennst du am Anführungszeichen links neben dem Fortschrittsbalken. Es bleibt auch nach dem Sync dort und wandert bei anderer Schriftgröße mit der Textstelle mit.
 
 Wer über die letzte Seite hinaus weiterblättert, wird gefragt, ob das fertig gelesene Buch gelöscht werden soll („Behalten“ ist vorausgewählt). Ohne Eingabe bricht der Dialog nach 30 s ab. Löschanfragen vom PC (`pala_upload.py del`, Sync) werden ohne Rückfrage sofort ausgeführt.
 

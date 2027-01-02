@@ -786,13 +786,41 @@ static void clearButtonQueue() {
   interrupts();
 }
 
+// Where in the book pages were saved as quotes, for the sign on these pages.
+// The quotes themselves leave the Pala with the next sync. Positions in the text
+// and not page numbers: those change with the size of the font.
+static String quoteMarksPathForBook(const String& path) {
+  return String("/qm_") + prefKeyForBook(path) + ".bin";
+}
+
+static bool pageHasQuote(uint32_t start, uint32_t end) {
+  const String path = quoteMarksPathForBook(g_reader.currentBookPath);
+  if (!FS.exists(path)) return false;
+  File f = FS.open(path, "r");
+  if (!f) return false;
+  bool found = false;
+  uint32_t mark = 0;
+  while (!found && f.read((uint8_t*)&mark, sizeof(mark)) == (int)sizeof(mark)) found = mark >= start && mark < end;
+  f.close();
+  return found;
+}
+
+static bool addQuoteMark(uint32_t start) {
+  if (pageHasQuote(start, start + 1)) return true;
+  File f = FS.open(quoteMarksPathForBook(g_reader.currentBookPath), "a");
+  if (!f) return false;
+  const bool ok = f.write((const uint8_t*)&start, sizeof(start)) == sizeof(start);
+  f.close();
+  return ok;
+}
+
 static void appendPageToQuotesLog() {
   if (g_reader.currentBookPath.length() == 0 || !g_reader.file) return;
 
   // Versteckte Log-Datei im Root-Verzeichnis öffnen (taucht im Pala-Menü nicht auf)
   File logFile = FS.open("/.zitate_log.txt", "a");
   if (!logFile) {
-    showToast("Log-Fehler!");
+    showToast("Zitat nicht gespeichert");
     return;
   }
 
@@ -812,10 +840,12 @@ static void appendPageToQuotesLog() {
   logFile.println(currentPage);
   logFile.println("CONTENT:");
   logFile.println(pageContent.c_str());
-  logFile.println("---BOOK_END---");
+  const bool saved = logFile.println("---BOOK_END---") > 0;
   logFile.close();
 
-  showToast("Zitat gespeichert!");
+  // Normally the sign in the status bar says it
+  if (!saved) showToast("Zitat nicht gespeichert");
+  else if (!addQuoteMark(startOff)) showToast("Zitat gespeichert!");
 }
 
 void IRAM_ATTR btnISR() {
@@ -1399,6 +1429,8 @@ static void deleteBookMetadata(const String& path) {
   if (FS.exists(cachePath)) FS.remove(cachePath);
   String chapterPath = chapterCachePathForBook(path);
   if (FS.exists(chapterPath)) FS.remove(chapterPath);
+  String quotePath = quoteMarksPathForBook(path);
+  if (FS.exists(quotePath)) FS.remove(quotePath);
   if (prefs.getString("wake_path", "") == path) {
     prefs.remove("wake_path");
     prefs.putInt("wake_mode", 0);
@@ -1446,6 +1478,13 @@ static void migrateBookMetadata(const String& oldPath, const String& newPath) {
   if (FS.exists(oldChapter)) {
     if (FS.exists(newChapter)) FS.remove(newChapter);
     FS.rename(oldChapter, newChapter);
+  }
+
+  String oldQuotes = quoteMarksPathForBook(oldPath);
+  String newQuotes = quoteMarksPathForBook(newPath);
+  if (FS.exists(oldQuotes)) {
+    if (FS.exists(newQuotes)) FS.remove(newQuotes);
+    FS.rename(oldQuotes, newQuotes);
   }
 
   if (prefs.getString("wake_path", "") == oldPath) {
@@ -2528,7 +2567,7 @@ static bool openBookByIndex(int idx) {
   return true;
 }
 
-static void drawStatusBar(uint32_t startOffset) {
+static void drawStatusBar(uint32_t startOffset, uint32_t endOffset) {
   size_t total = g_reader.file.size();
   if (total == 0) total = 1;
 
@@ -2568,6 +2607,16 @@ static void drawStatusBar(uint32_t startOffset) {
       gfx.fillRect(x0 + 1, SCREEN_H - 4, 5, 3, 1);
       gfx.drawFastVLine(x0 + 3, SCREEN_H - 3, 2, 0);
       x0 += 11;
+      w -= 11;
+    }
+    if (pageHasQuote(startOffset, endOffset)) {
+      // Quotation marks: this page was saved
+      for (int i = 0; i < 2; i++, x0 += 4) {
+        gfx.fillRect(x0, SCREEN_H - 7, 3, 3, 1);
+        gfx.drawPixel(x0 + 2, SCREEN_H - 4, 1);
+        gfx.drawPixel(x0 + 1, SCREEN_H - 3, 1);
+      }
+      x0 += 3;
       w -= 11;
     }
     int yTop = SCREEN_H - 7;
@@ -2641,7 +2690,7 @@ static void renderCurrentPage() {
 
   bool toastActive = (g_toast.untilMs != 0) && ((int32_t)(millis() - g_toast.untilMs) <= 0);
   if (toastActive) drawToastIfActive();
-  else drawStatusBar(start);
+  else drawStatusBar(start, nextOff);
   display.update();
   if (mode == MODE_READER) statsPageShown(start);
 }
@@ -7746,6 +7795,7 @@ static void handleModeReader() {
   if (btns.longClick) {
     // Anstatt der NVS-Bookmarks schreiben wir direkt in die zitate_log.txt:
     appendPageToQuotesLog();
+    g_planetNote = "";   // makes room for the sign; the house stays
 
     g_reader.pageTurnsSinceFull++;
     renderCurrentPage();
